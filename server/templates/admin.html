@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Тренажёр — админ-панель</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; background:#f4f6f8; }
+  header { background:#3355aa; color:#fff; padding:14px 24px; font-size:20px; }
+  nav { background:#eef; padding:10px 24px; margin-bottom:10px; }
+  nav a { margin-right:18px; font-weight:600; color:#3355aa; text-decoration:none; }
+  .wrap { max-width:1100px; margin:0 auto; padding:16px; }
+  table { border-collapse:collapse; width:100%; background:#fff; }
+  th, td { border:1px solid #dde; padding:7px 10px; font-size:14px; text-align:left; }
+  th { background:#e8edf7; }
+  .badge { background:#4caf50; color:#fff; border-radius:9px; padding:2px 8px; font-size:12px; }
+  .badge-gray { background:#999; color:#fff; border-radius:9px; padding:2px 8px; font-size:12px; }
+  h2 { margin-top:12px; }
+  form.inline { display:inline; }
+  input[type=text], input[type=number] { border:1px solid #ccd; padding:5px; border-radius:4px; }
+  button { background:#3355aa; color:#fff; border:none; padding:5px 12px; border-radius:4px; cursor:pointer; }
+  .del { background:#c33; }
+  .ok { background:#4caf50; }
+  .gray { color:#888; }
+  a { color:#3355aa; }
+</style>
+</head>
+<body>
+<header>Тренажёр по математике — админ-панель</header>
+<nav class="wrap">
+  <a href="/admin">Обзор</a>
+  {% for s in subjects %}
+    <a href="/admin/topics/{{ s.id }}">{{ s.name }}</a>
+  {% endfor %}
+</nav>
+<div class="wrap">
+
+{% if active_tab == 'overview' %}
+  <h2>Предметы и темы</h2>
+  {% for s in subjects %}
+    <h3>{{ s.name }}</h3>
+    <ul>
+      {% for t in s.topics %}
+        <li>
+          <a href="/admin/questions/{{ t.id }}">{{ t.name }}</a>
+          {% if not t.enabled %}<span class="badge-gray">скрыта</span>{% endif %}
+          — вопросов: {{ t.questions|length }}
+          &nbsp;<form class="inline" method="post" action="/admin/topics/{{ t.id }}/delete"><button class="del">удалить тему</button></form>
+        </li>
+      {% else %}
+        <li class="gray">тем нет</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="gray">Предметов нет — добавьте первый.</p>
+  {% endfor %}
+
+  <h3>Добавить предмет</h3>
+  <form method="post" action="/admin/subjects/add" class="inline">
+    Название: <input type="text" name="name" required>
+    Порядок: <input type="number" name="order_index" value="99" style="width:70px">
+    <button>Добавить</button>
+  </form>
+
+  <h2>Устройства (последние)</h2>
+  <table>
+    <tr><th>ID</th><th>Отпечаток</th><th>Предмет / тема</th><th>Доступ до</th><th>Перс. весов</th><th></th></tr>
+    {% for d in devices %}
+      <tr>
+        <td>{{ d.id }}</td>
+        <td style="font-family:monospace;font-size:12px">{{ d.fingerprint[:12] }}…</td>
+        <td>{{ d.subject.name if d.subject else '—' }} / {{ d.topic.name if d.topic else '—' }}</td>
+        <td>{{ d.unlocked_until.strftime('%d.%m %H:%M') if d.unlocked_until else '—' }}</td>
+        <td>{{ d.weights|length }}</td>
+        <td>
+          <a href="/admin/devices/{{ d.id }}/weights">веса</a>
+          <form method="post" action="/admin/devices/{{ d.id }}/reset" class="inline"><button>сброс (всё)</button></form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="gray">Устройства не зарегистрированы</td></tr>
+    {% endfor %}
+  </table>
+
+{% elif active_tab == 'topics' %}
+  <h2>Предмет: {{ active_subject.name }}</h2>
+  <table>
+    <tr><th>Тема</th><th>Вопросов</th><th>Доступна</th><th>Действия</th></tr>
+    {% for t in active_subject.topics %}
+      <tr>
+        <td><a href="/admin/questions/{{ t.id }}">{{ t.name }}</a></td>
+        <td>{{ t.questions|length }}</td>
+        <td>{{ 'да' if t.enabled else 'нет' }}</td>
+        <td>
+          <form method="post" action="/admin/topics/{{ t.id }}/delete" class="inline"><button class="del">удалить</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+  </table>
+  <h3>Добавить тему</h3>
+  <form method="post" action="/admin/topics/add">
+    <input type="hidden" name="subject_id" value="{{ active_subject.id }}">
+    Название: <input type="text" name="name" required>
+    Порядок: <input type="number" name="order_index" value="99" style="width:70px">
+    <button>Добавить</button>
+  </form>
+
+{% elif active_tab == 'questions' %}
+  <h2>Тема: {{ active_topic.name }} <span style="font-weight:normal">({{ active_topic.questions|length }} вопросов)</span></h2>
+  <form method="post" action="/admin/questions/add">
+    <input type="hidden" name="topic_id" value="{{ active_topic.id }}">
+    <p>
+      Вопрос: <input type="text" name="text" style="width:340px" placeholder="7 × 8 = ?" required>
+      Верный ответ: <input type="text" name="correct_answer" style="width:70px" required>
+    </p>
+    <p>
+      <button>Добавить вопрос</button>
+    </p>
+  </form>
+  <table>
+    <tr><th>ID</th><th>Вопрос</th><th>Верный</th><th>Вкл.</th><th>Действия</th></tr>
+    {% for q in active_topic.questions %}
+      <tr>
+        <td>{{ q.id }}</td>
+        <td>{{ q.text }}</td>
+        <td><b>{{ q.correct_answer }}</b></td>
+        <td>{{ 'да' if q.enabled else 'нет' }}</td>
+        <td>
+          <form method="post" action="/admin/questions/{{ q.id }}/set-enabled/{{ 0 if q.enabled else 1 }}" class="inline"><button>{{ 'выкл' if q.enabled else 'вкл' }}</button></form>
+          <form method="post" action="/admin/questions/{{ q.id }}/reset-weight" class="inline"><button class="ok">вес=5 (все устройства)</button></form>
+          <form method="post" action="/admin/questions/{{ q.id }}/delete" class="inline"><button class="del">удалить</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+  </table>
+
+{% elif active_tab == 'device_weights' %}
+  <h2>Устройство: {{ device.name or '—' }} <span style="font-weight:normal">(#{{ device.id }})</span></h2>
+  <p class="gray">
+    Отпечаток: <span style="font-family:monospace;font-size:12px">{{ device.fingerprint }}</span><br>
+    {% if device.subject %}{{ device.subject.name }} / {{ device.topic.name if device.topic else '—' }}{% else %}предмет не выбран{% endif %}
+    — персональных весов: {{ device.weights|length }}, всего вопросов предмета: {{ device_weight_rows|length }}
+  </p>
+  <p>
+    <a href="/admin">← к устройствам</a>
+    &nbsp;<form method="post" action="/admin/devices/{{ device.id }}/reset" class="inline"><button class="del">сброс (всё)</button></form>
+  </p>
+  <table>
+    <tr><th>ID</th><th>Вопрос</th><th>Верный</th><th>Вкл.</th><th>Вес для устройства</th><th>Действия</th></tr>
+    {% for r in device_weight_rows %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td>{{ r.text }}</td>
+        <td><b>{{ r.correct_answer }}</b></td>
+        <td>{{ 'да' if r.enabled else 'нет' }}</td>
+        <td>{{ r.weight }}</td>
+        <td>
+          <form method="post" action="/admin/devices/{{ device.id }}/weights/{{ r.id }}/reset" class="inline"><button>сбросить вес</button></form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="gray">Вопросов в предмете устройства нет</td></tr>
+    {% endfor %}
+  </table>
+{% endif %}
+
+</div>
+</body>
+</html>

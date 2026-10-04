@@ -1,0 +1,40 @@
+// Сборка Android-приложения "Hello, POCO M5!"
+// Используется Android Gradle Plugin (AGP) 8.7.1 + Gradle 8.10.2 + JDK 17
+plugins {
+    id 'com.android.application' version '8.7.1'
+}
+
+// Репозиторий Google Maven (обязателен для AGP)
+repositories {
+    maven {
+        url = 'https://dl.google.com/dl/android/maven2/'
+    }
+    mavenCentral()
+}
+
+group = 'com.example'
+version = '1.0.0'
+
+android {
+    // POCO M5 работает на Android 14 (Redmi), поэтому собираем
+    // под Android SDK 34 (совместимо с современными Android-устройствами)
+    namespace = 'com.example.pocom5'
+
+    // AGP 8.7.1 использует целочисленные коды SDK
+    compileSdk = 34
+
+    defaultConfig {
+        // POCO M5 runs Android 12 (MIUI 13); minSdk 23 = Android 6.0
+        // required for install on Android 7+ devices
+        applicationId = 'com.example.pocom5'
+        minSdk = 23
+        targetSdk = 34
+        versionCode = 1
+        versionName = '1.0'
+    }
+}
+
+dependencies {
+    // Здесь можно добавлять зависимости, например:
+    // implementation 'com.android.support:appcompat-v4:34.0.0'
+}

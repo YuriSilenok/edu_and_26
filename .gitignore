@@ -1,0 +1,43 @@
+# ── Локальные тулчейны (не входят в репозиторий) ───────────────────────────
+tools/
+
+# ── Android: артефакты сборки и локальные настройки ─────────────────────────
+android/build/
+android/.gradle/
+android/local.properties
+.gradle/
+build/
+local.properties
+*.apk
+
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+
+# ── База данных и логи сервера ──────────────────────────────────────────────
+server/*.db
+server/*.log
+*.log
+*.db
+
+# ── Диагностические/временные файлы машины разработчика ─────────────────────
+# корневые txt-отчёты
+/aapt_out.txt
+/adb_install_out.txt
+/app_launch.txt
+/badging_out.txt
+/build_out.txt
+/install_out.txt
+/logcat_poco.txt
+/perm_check.txt
+/perm_check2.txt
+/pkg_dump.txt
+/pkg_dump2.txt
+/server_check.txt
+/server_log_check.txt
+/server_start_out.txt
+/tools_list.txt
+/wrapper_out.txt
+/xmltree_out.txt
+/diag_http.py
+_apk_extract/

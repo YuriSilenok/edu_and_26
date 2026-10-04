@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Политики администратора устройства (Device Admin).
+  force-lock: приложение может блокировать экран (кнопка «Заблокировать»).
+  Только эти права минимально нужны для «родительского контроля».
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>

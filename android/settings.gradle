@@ -1,0 +1,15 @@
+// Настройки сборки: указываем репозиторий Google Maven для загрузки AGP
+pluginManagement {
+    repositories {
+        // Плагины ищутся в репозитории Google (там живёт AGP)
+        maven {
+            url = 'https://dl.google.com/dl/android/maven2/'
+        }
+        // Плюс стандартный Maven Central (для других плагинов)
+        mavenCentral()
+        // И Gradle Plugin Portal (для Gradle-плагинов)
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'pocom5-hello-world'
