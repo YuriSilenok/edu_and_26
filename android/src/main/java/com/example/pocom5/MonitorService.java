@@ -5,12 +5,16 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 
 /**
  * Foreground-сервис «монитор доступа к телефону».
@@ -25,8 +29,7 @@ import android.os.Looper;
  *  - onStartCommand возвращает START_STICKY — Android перезапустит сервис, если
  *    его попытаются остановить без нашего согласия.
  *  - Внутри Handler(Looper.getMainLooper()) + периодическая задача
- *    (динамическое планирование: следующая проверка — не позднее
- *    CHECK_INTERVAL_MS или момента истечения unlockUntil, если он ближе):
+ *    (динамическое планирование, см. scheduleNextCheck):
  *      * если now >= unlockUntil (из AccessState) — показываем BlockerOverlay
  *        (если есть право «поверх окон» И в кэше/на сервере есть вопрос,
  *        иначе — уведомление в статус-баре через ReminderNotifier);
@@ -35,6 +38,15 @@ import android.os.Looper;
  *    (продление/сброс из MainActivity) проверка перепланируется немедленно,
  *    поэтому оверлей появляется в момент истечения, а не с задержкой 45с.
  *  - Ссылку на Activity не держит: только application context.
+ *
+ * Оптимизация батареи (FR-BAT-01/02/03, FR-SVC-10/11):
+ *  - когда экран выключен и активного окна нет (unlockUntil == 0) — «ленивый»
+ *    режим: проверка раз в 5 минут;
+ *  - секундный тик виджета работает ТОЛЬКО при включённом экране и активном
+ *    окне (unlockUntil > now); при SCREEN_OFF тик останавливается, при
+ *    SCREEN_ON / USER_PRESENT — возобновляется, если есть что отсчитывать;
+ *  - при появлении сети (CONNECTIVITY_ACTION) фоново синхронизируем очередь
+ *    офлайн-ответов (FR-NET-09).
  *
  * Останавливается ОДНОМ месте: когда родитель в «Родительском режиме» нажимает
  * «Снять защиту» (перед ParentGuard.clear) — см. MainActivity.showParentalPanel().
@@ -53,18 +65,23 @@ public class MonitorService extends Service {
     // меньше — ставим проверку точно на момент истечения (см. scheduleNextCheck).
     private static final long CHECK_INTERVAL_MS = 45 * 1000;
 
+    // «Ленивый» интервал при выключенном экране и без активного окна (FR-BAT-01/05).
+    private static final long LAZY_INTERVAL_MS = 5 * 60 * 1000;
+
     private Handler handler;
     private BlockerOverlay overlay;
     private Runnable checkTask;
 
     // Тик виджета «обратный отсчёт»: раз в секунду перерисовывает
-    // CountdownWidgetProvider. Живёт, пока жив сервис, и не зависит от того,
-    // истёк ли таймер доступа.
+    // CountdownWidgetProvider, ТОЛЬКО пока экран включён и unlockUntil > now.
     private Runnable widgetTickTask;
 
     // Слушатель изменений unlock_until_ms: MainActivity пишет в AccessState
     // при продлении/сбросе, и нам нужно перепланировать проверку немедленно.
     private SharedPreferences.OnSharedPreferenceChangeListener prefsListener;
+
+    // Слушатель системных событий: экран выключился/включился, появилась сеть.
+    private BroadcastReceiver systemReceiver;
 
     /** Запустить сервис. Безопасно вызывать повторно: лишний раз не стартуем. */
     public static void start(Context context) {
@@ -136,12 +153,19 @@ public class MonitorService extends Service {
             @Override
             public void onBlockerOpenApp() {
                 // Activity может быть не открыта (свёрнута/закрыта) — открываем
-                // MainActivity через Intent (FLAG_ACTIVITY_NEW_TASK), где ребёнок
-                // решит пример в обычном тренажёре. Сама панель скрывается,
-                // когда MainActivity становится видимой (см. checkOnce).
+                // MainActivity через Intent, где ребёнок решит пример в обычном
+                // тренажёре. Сама панель скрывается, когда MainActivity
+                // становится видимой (см. checkOnce).
+                // SINGLE_TOP + CLEAR_TOP: не плодим экземпляры Activity —
+                // повторная доставка уйдёт в onNewIntent.
+                // EXTRA_START_QUIZ: MainActivity сразу откроет вопросы
+                // (см. maybeAutoStartQuiz).
                 try {
                     Intent open = new Intent(MonitorService.this, MainActivity.class);
-                    open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    open.putExtra(MainActivity.EXTRA_START_QUIZ, true);
                     startActivity(open);
                 } catch (Exception e) {
                     // Игнорируем
@@ -176,16 +200,24 @@ public class MonitorService extends Service {
         };
 
         // Тик виджета «обратный отсчёт»: раз в секунду перерисовываем
-        // CountdownWidgetProvider.updateAll. Самоперепланирование через тот же
-        // handler — никакой тяжёлой логики, только чтение AccessState и
-        // updateAppWidget (который сам отсекает пустой список id).
+        // CountdownWidgetProvider.updateAll, но ТОЛЬКО пока экран включён
+        // (isScreenOn) и есть активное окно (unlockUntil > now). Иначе тик
+        // сам себя останавливает и возобновляется по SCREEN_ON / изменению
+        // unlock_until_ms — экономия батареи (FR-BAT-02/03, FR-SVC-11).
         widgetTickTask = new Runnable() {
             @Override
             public void run() {
-                CountdownWidgetProvider.updateAll(MonitorService.this);
-                if (handler != null) {
-                    try { handler.postDelayed(widgetTickTask, 1000); } catch (Exception e) { }
+                long until = AccessState.getUnlockUntil(MonitorService.this);
+                long now = System.currentTimeMillis();
+                if (until > now && isScreenOn()) {
+                    CountdownWidgetProvider.updateAll(MonitorService.this);
+                    if (handler != null) {
+                        try { handler.postDelayed(widgetTickTask, 1000); } catch (Exception e) { }
+                    }
                 }
+                // Если экран выключен или окна нет — тик молча замирает;
+                // следующий запуск произойдёт по событию SCREEN_ON/USER_PRESENT
+                // или из prefsListener при изменении времени.
             }
         };
 
@@ -214,6 +246,55 @@ public class MonitorService extends Service {
             // Не критично: без слушателя работаем по обычному интервалу.
         }
 
+        // Слушаем системные события (FR-BAT-02, FR-NET-09):
+        //  - ACTION_SCREEN_OFF — экран погас: останавливаем тик виджета и
+        //    переводим проверку в «ленивый» режим;
+        //  - ACTION_SCREEN_ON / ACTION_USER_PRESENT — экран включился: если
+        //    есть активное окно, возобновляем тик и проверку;
+        //  - CONNECTIVITY_ACTION — появилась сеть: синхронизируем офлайн-очередь.
+        try {
+            systemReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    String action = intent == null ? "" : intent.getAction();
+                    if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                        // Тик виджета остановится сам на следующей итерации
+                        // (isScreenOn() == false); перепланируем проверку в ленивый
+                        // режим прямо сейчас.
+                        if (handler != null) { try { handler.removeCallbacks(checkTask); } catch (Exception e) { } }
+                        scheduleNextCheck();
+                    } else if (Intent.ACTION_SCREEN_ON.equals(action)
+                            || Intent.ACTION_USER_PRESENT.equals(action)) {
+                        // Возобновляем тик виджета и проверку (если есть что
+                        // отсчитывать) — см. resumeWidgetTick() и scheduleNextCheck().
+                        checkOnce();
+                        scheduleNextCheck();
+                        resumeWidgetTick();
+                    } else if (ConnectivityManager.CONNECTIVITY_ACTION.equals(action)) {
+                        // Появилась/пропала сеть: если есть очередь офлайн-ответов
+                        // и сеть доступна — отправляем (FR-NET-09), в фоне.
+                        if (Server.isNetworkAvailable(context)
+                                && QuestionStore.pendingCount(context) > 0) {
+                            final String fp = QuestionStore.getFingerprint(context);
+                            new Thread(new Runnable() {
+                                public void run() {
+                                    QuestionStore.syncPending(MonitorService.this, fp);
+                                }
+                            }).start();
+                        }
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
+            registerReceiver(systemReceiver, filter);
+        } catch (Exception e) {
+            // Не критично: без systemReceiver работаем по обычному интервалу.
+        }
+
         // Первый запуск — сразу (без 45с задержки), чтобы после ребута или
         // запуска приложения блокировка появлялась мгновенно.
         if (handler != null) {
@@ -226,25 +307,61 @@ public class MonitorService extends Service {
     /**
      * Планирование следующей проверки.
      *
-     * Динамическая задержка: если unlockUntil ещё не истёк и до него меньше
-     * CHECK_INTERVAL_MS — проверяем ровно в момент истечения (точность
-     * планировщика Handler), а не ждём полные 45 секунд.
-     * Если unlockUntil == 0 (нет активного окна) — обычный CHECK_INTERVAL_MS.
+     * Динамическая задержка:
+     *  - если unlockUntil ещё не истёк и до него меньше CHECK_INTERVAL_MS —
+     *    проверяем ровно в момент истечения (точность планировщика Handler),
+     *    а не ждём полные 45 секунд;
+     *  - если unlockUntil == 0 (нет активного окна) — обычный CHECK_INTERVAL_MS;
+     *  - если экран выключен — «ленивый» режим: LAZY_INTERVAL_MS (5 минут),
+     *    чтобы не будить процессор зря (FR-BAT-01/05).
      */
     private void scheduleNextCheck() {
         if (handler == null) return;
         try {
             long until = AccessState.getUnlockUntil(this);
             long now = System.currentTimeMillis();
-            long delay = (until > now) ? Math.min(until - now, CHECK_INTERVAL_MS)
-                                       : CHECK_INTERVAL_MS;
+            long delay;
+            if (!isScreenOn() && until <= 0) {
+                // Экран выключен и активного окна нет — проверки почти не нужны.
+                delay = LAZY_INTERVAL_MS;
+            } else if (until > now) {
+                delay = Math.min(until - now, CHECK_INTERVAL_MS);
+            } else {
+                delay = CHECK_INTERVAL_MS;
+            }
             handler.postDelayed(checkTask, delay);
         } catch (Exception e) {
             // Сервис умирает — выходим тихо.
         }
     }
 
-    /** Убрать все колбэки, снять слушатель prefs и скрыть оверлей. */
+    /** Включён ли сейчас экран устройства (FR-BAT-02). */
+    private boolean isScreenOn() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isInteractive();
+        } catch (Exception e) {
+            // Не смогли узнать — считаем, что экран включён.
+            return true;
+        }
+    }
+
+    /** Возобновить секундный тик виджета (если есть что отсчитывать). */
+    private void resumeWidgetTick() {
+        if (handler == null || widgetTickTask == null) return;
+        try {
+            long until = AccessState.getUnlockUntil(this);
+            if (until > System.currentTimeMillis() && isScreenOn()) {
+                // Проверяем, не запланирован ли уже тик: removeCallbacks безопасен.
+                handler.removeCallbacks(widgetTickTask);
+                handler.post(widgetTickTask);
+            }
+        } catch (Exception e) {
+            // Игнорируем
+        }
+    }
+
+    /** Убрать все колбэки, снять слушатель prefs, receiver и скрыть оверлей. */
     private void teardown() {
         // Снимаем слушатель, чтобы не текло: сервис больше не работает.
         if (prefsListener != null) {
@@ -255,6 +372,15 @@ public class MonitorService extends Service {
                 // Игнорируем
             }
             prefsListener = null;
+        }
+        // Снимаем системный receiver (SCREEN_OFF/ON, CONNECTIVITY).
+        if (systemReceiver != null) {
+            try {
+                unregisterReceiver(systemReceiver);
+            } catch (Exception e) {
+                // Игнорируем: receiver мог быть не зарегистрирован.
+            }
+            systemReceiver = null;
         }
         if (overlay != null) {
             try { overlay.hide(); } catch (Exception e) { }

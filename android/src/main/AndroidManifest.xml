@@ -5,6 +5,11 @@
          сокеты и все HTTP-запросы молча падают (SecurityException в logcat). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Нужно, чтобы ConnectivityManager.getActiveNetworkInfo() (Server.isNetworkAvailable)
+         не бросал SecurityException. Без него приложение всегда считает, что сети
+         нет, и уходит в офлайн-режим даже при рабочем интернете. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- «Мешающая» панель поверх всех окон (полноэкранный оверлей):
          требуется SYSTEM_ALERT_WINDOW (Android 6+; для <6 не нужно). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

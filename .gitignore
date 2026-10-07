@@ -1,4 +1,5 @@
-_*
+*.tmp
+*.txt
 # ── Локальные тулчейны (не входят в репозиторий) ───────────────────────────
 tools/
 
@@ -41,4 +42,8 @@ server/*.log
 /wrapper_out.txt
 /xmltree_out.txt
 /diag_http.py
+/_appwidget_paths.txt
 _apk_extract/
+
+# логи запуска сервера (uvicorn), снятые вручную
+/server/_server_out.txt

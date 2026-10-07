@@ -21,13 +21,22 @@ import org.json.JSONObject;
  *    "offline_cache" -> "shown_question_ids"  (моменты последних показов, 24ч-правило)
  *    "offline_cache" -> "pending_answers"     (очередь неотправленных ответов)
  *    "offline_cache" -> "local_unlock_until"  (локальная «продлёнка»)
+ *    "offline_cache" -> "fingerprint"         (отпечаток устройства для фоновой синхронизации)
  */
 public class QuestionStore {
 
     private static final String PREFS_OFFLINE = "offline_cache";
     private static final String KEY_QS_CACHE = "questions_cache";
     private static final String KEY_SHOWN_IDS = "shown_question_ids";
+    private static final String KEY_PENDING = "pending_answers";
+    private static final String KEY_FINGERPRINT = "fingerprint";
     private static final long H24_MS = 24L * 3600L * 1000L;
+
+    // Порог повторной синхронизации офлайн-ответов: не чаще 1 раза в 60с (FR-NET-04).
+    private static final long SYNC_MIN_INTERVAL_MS = 60L * 1000L;
+    // Порог обновления кэша вопросов: не чаще 1 раза в 10 минут (FR-NET-05).
+    private static final long CACHE_MIN_INTERVAL_MS = 10L * 60L * 1000L;
+    private static final String KEY_LAST_SYNC = "last_sync_ms";       // когда последний раз ходили на сервер
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
@@ -42,6 +51,27 @@ public class QuestionStore {
             // Битый кэш — считаем пустым
         }
         return new JSONArray();
+    }
+
+    // ------------------------------------------------------------------
+    // Отпечаток устройства (fingerprint). MainActivity сохраняет его после
+    // авторегистрации, а MonitorService использует для синхронизации очереди
+    // ответов при появлении сети (FR-NET-09) даже когда Activity закрыта.
+    // ------------------------------------------------------------------
+    public static String getFingerprint(Context ctx) {
+        try {
+            return prefs(ctx).getString(KEY_FINGERPRINT, "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static void setFingerprint(Context ctx, String fp) {
+        try {
+            prefs(ctx).edit().putString(KEY_FINGERPRINT, fp == null ? "" : fp).commit();
+        } catch (Exception e) {
+            // Не критично: без отпечатка фоновая синхронизация не запустится
+        }
     }
 
     /** Есть ли хоть один вопрос в офлайн-кэше. */
@@ -148,4 +178,189 @@ public class QuestionStore {
             return null;
         }
     }
-}
+
+    // ------------------------------------------------------------------
+    // Очередь неотправленных ответов + синхронизация (FR-NET-04, FR-NET-09)
+    // ------------------------------------------------------------------
+
+    /** Добавить офлайн-ответ в очередь неотправленного на сервер. */
+    public static void enqueuePendingAnswer(Context ctx, JSONObject ans) {
+        try {
+            JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
+            // Не дублируем одинаковые токены
+            boolean dup = false;
+            for (int i = 0; i < pending.length(); i++) {
+                JSONObject p = pending.optJSONObject(i);
+                if (p.optString("answer_token").equals(ans.optString("answer_token"))) { dup = true; break; }
+            }
+            if (!dup) pending.put(ans);
+            prefs(ctx).edit().putString(KEY_PENDING, pending.toString()).commit();
+        } catch (Exception e) { }
+    }
+
+    /** Количество неотправленных ответов в очереди. */
+    public static int pendingCount(Context ctx) {
+        try {
+            JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
+            return pending.length();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Когда последний раз успешно ходили на сервер (для throttle). */
+    public static long lastSyncMs(Context ctx) {
+        try {
+            return prefs(ctx).getLong(KEY_LAST_SYNC, 0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Отправляет накопленные офлайн-ответы на сервер и очищает очередь.
+     * Возвращает true, если запрос реально выполнен (сеть была и throttle
+     * позволяет). Не чаще 1 раза в 60 секунд (FR-NET-04).
+     */
+    public static boolean syncPending(Context ctx, String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return false;
+        try {
+            long last = lastSyncMs(ctx);
+            long now = System.currentTimeMillis();
+            if (now - last < SYNC_MIN_INTERVAL_MS) return false; // throttle
+            JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
+            if (pending.length() == 0) return false;
+
+            JSONObject body = new JSONObject();
+            body.put("fingerprint", fingerprint);
+            body.put("items", pending);
+            JSONObject res = Server.post("/api/questions/sync", body);
+            return handleSyncResult(ctx, pending, res);
+        } catch (Exception e) {
+            // нет сети / сервер недоступен — очередь остаётся
+            return false;
+        }
+    }
+
+    /** Обработка ответа сервера: чистка очереди от применённых/пропущенных. */
+    private static boolean handleSyncResult(Context ctx, JSONArray pending, JSONObject res) {
+        try {
+            // Очередь чистим от ВСЕХ ответов, о которых сервер дал ответ.
+            // Статус "applied" — ответ принят и применён, можно удалять.
+            // Статус "skipped" — ответ уже обработан ранее (повтор): это конечное
+            // состояние, держать его в очереди нельзя — иначе тот же ответ будет
+            // улетать на сервер при каждой синхронизации вечно.
+            java.util.Set<String> done = new java.util.HashSet<String>();
+            JSONArray results = res.optJSONArray("results");
+            if (results != null) {
+                for (int i = 0; i < results.length(); i++) {
+                    JSONObject r = results.optJSONObject(i);
+                    String token = r.optString("answer_token", "");
+                    String status = r.optString("status", "");
+                    if ("applied".equals(status) || "skipped".equals(status)) {
+                        if (token.length() > 0) done.add(token);
+                    }
+                }
+            }
+            JSONArray remaining = new JSONArray();
+            for (int i = 0; i < pending.length(); i++) {
+                JSONObject p = pending.optJSONObject(i);
+                if (!done.contains(p.optString("answer_token"))) remaining.put(p);
+            }
+            prefs(ctx).edit()
+                    .putString(KEY_PENDING, remaining.toString())
+                    .putLong(KEY_LAST_SYNC, System.currentTimeMillis())
+                    .commit();
+            return true;
+        } catch (Exception e) {
+            // нет сети / сервер недоступен — очередь остаётся
+            return false;
+        }
+    }
+
+    /** Обновить кэш вопросов с сервера. Не чаще 1 раза в 10 минут (FR-NET-05). */
+    public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return false;
+        try {
+            long last = lastSyncMs(ctx);
+            long now = System.currentTimeMillis();
+            if (now - last < CACHE_MIN_INTERVAL_MS) return false; // throttle
+            JSONObject cache = Server.get("/api/questions/cache?fingerprint=" + fingerprint);
+            JSONArray qs = cache.optJSONArray("questions");
+            if (qs != null && qs.length() > 0) {
+                prefs(ctx).edit()
+                        .putString(KEY_QS_CACHE, qs.toString())
+                        .putLong(KEY_LAST_SYNC, now)
+                        .commit();
+            }
+            return true;
+        } catch (Exception e) {
+            // нет сети — молча пропускаем, кэш остаётся старым
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ISO-дата -> миллисекунды (общий парсер для MainActivity и сервиса)
+    // ------------------------------------------------------------------
+
+    /**
+     * Парсер ISO-даты (yyyy-MM-ddTHH:mm:ss[.sss][±HH:MM|Z]) -> миллисекунды
+     * (UTC-момент). Если в строке указан часовой пояс, он учитывается; иначе
+     * значение трактуется как локальное время устройства.
+     */
+    public static long toMillis(String iso) {
+        if (iso == null) return 0;
+        try {
+            String s = iso.replace("T", " ").trim();
+            if (s.length() < 19) return 0;
+
+            int tzIdx = -1;
+            boolean zulu = false;
+            for (int i = 10; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == '+' || c == '-') { tzIdx = i; break; }
+                if (c == 'Z' || c == 'z') { tzIdx = i; zulu = true; break; }
+            }
+            long valueOffsetMs = 0;
+            boolean hasZone = false;
+            if (tzIdx > 0) {
+                hasZone = true;
+                String tz = s.substring(tzIdx);
+                s = s.substring(0, tzIdx);
+                if (!zulu) {
+                    String digits = tz.substring(1).replace(":", "");
+                    if (digits.length() >= 4) {
+                        int hh = Integer.parseInt(digits.substring(0, 2));
+                        int mm = Integer.parseInt(digits.substring(2, 4));
+                        valueOffsetMs = hh * 60L * 60L * 1000L + mm * 60L * 1000L;
+                    } else if (digits.length() >= 2) {
+                        int hh = Integer.parseInt(digits.substring(0, 2));
+                        valueOffsetMs = hh * 60L * 60L * 1000L;
+                    }
+                    if (tz.charAt(0) == '-') valueOffsetMs = -valueOffsetMs;
+                }
+            }
+            int dot = s.indexOf('.');
+            if (dot > 0) s = s.substring(0, dot);
+
+            String[] dateParts = s.split(" ")[0].split("-");
+            String[] timeParts = s.split(" ")[1].split(":");
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(Integer.parseInt(dateParts[0]), Integer.parseInt(dateParts[1]) - 1,
+                    Integer.parseInt(dateParts[2]),
+                    Integer.parseInt(timeParts[0]), Integer.parseInt(timeParts[1]),
+                    Integer.parseInt(timeParts[2]));
+            cal.set(java.util.Calendar.MILLISECOND, 0);
+            long millis = cal.getTimeInMillis();
+            if (hasZone) {
+                long localOffsetMs = cal.get(java.util.Calendar.ZONE_OFFSET)
+                        + cal.get(java.util.Calendar.DST_OFFSET);
+                millis = millis + localOffsetMs - valueOffsetMs;
+            }
+            return millis;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+    }

@@ -23,12 +23,13 @@ import android.widget.TextView;
  * Особенности:
  *  - поверх ВСЕХ окон (TYPE_APPLICATION_OVERLAY / SYSTEM_ALERT_WINDOW);
  *  - НЕ содержит поля ввода, текста вопроса и проверки ответа. На панели —
- *    только заголовок «Время вышло», пояснение, кнопка «Открыть приложение»
+ *    только заголовок «Время вышло», пояснение, кнопка «Решить задачи»
  *    и второстепенная кнопка «Родительский режим». Решение примера выполняется
- *    в MainActivity после нажатия «Открыть приложение»;
+ *    в MainActivity сразу после нажатия «Решить задачи» (оверлей закрывается,
+ *    MainActivity открывается с EXTRA_START_QUIZ и сразу показывает вопросы);
  *  - окно помечено FLAG_NOT_FOCUSABLE: оно НЕ принимает фокус ввода, поэтому
  *    клавиатура не вызывается и клики обрабатываются сразу, без участия IME;
- *  - кнопка «Открыть приложение» скрывает панель СИНХРОННО (без Handler.post,
+ *  - кнопка «Решить задачи» скрывает панель СИНХРОННО (без Handler.post,
  *    без Thread) и вызывает callback onBlockerOpenApp — запуск MainActivity
  *    выполняется вызывающим кодом;
  *  - убирается также когда время доступа продлено (см. MonitorService.checkOnce).
@@ -41,7 +42,7 @@ public class BlockerOverlay {
 
     /** Колбэки в MainActivity. */
     public interface Callbacks {
-        /** Пользователь нажал «Открыть приложение»: открыть MainActivity. */
+        /** Пользователь нажал «Решить задачи»: открыть MainActivity (с дальнейшим запуском примеров). */
         void onBlockerOpenApp();
         /** Пользователь нажал «Родительский режим» (вход по паролю в MainActivity). */
         void onBlockerParentMode();
@@ -225,18 +226,18 @@ public class BlockerOverlay {
 
         // Поясняющий текст (без вопроса!): что нужно сделать.
         TextView sub = new TextView(context);
-        sub.setText("Открой приложение и реши пример.");
+        sub.setText("Реши пример, чтобы вернуть доступ к телефону.");
         sub.setTextSize(20);
         sub.setTextColor(COLOR_SUB);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, 16, 0, 32);
         panel.addView(sub);
 
-        // Главная кнопка «Открыть приложение».
+        // Главная кнопка «Решить задачи».
         // Сначала hide() — панель исчезает сразу, потом вызываем колбэк
         // (FR-OVR-02.3.6/02.3.7). Без Thread / Handler.post / Thread.sleep.
         Button openAppBtn = new Button(context);
-        openAppBtn.setText("Открыть приложение");
+        openAppBtn.setText("Решить задачи");
         openAppBtn.setTextSize(26);
         openAppBtn.setTextColor(Color.WHITE);
         openAppBtn.setBackgroundColor(COLOR_ACCENT);

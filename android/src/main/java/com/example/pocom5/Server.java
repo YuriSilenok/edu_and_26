@@ -1,5 +1,9 @@
 package com.example.pocom5;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.BufferedInputStream;
@@ -22,8 +26,82 @@ public class Server {
     /** Адрес сервера. Можно менять здесь. */
     public static String BASE_URL = "http://xn--e1afhclgq.xn--p1ai:4499";
 
+    // Максимум попыток сетевого запроса (первая попытка + ретраи).
+    // Требование FR-NET-03: не более 2 повторных попыток с задержкой 1с, 2с.
+    private static final int MAX_ATTEMPTS = 3;
+    // Задержки между повторами: 1 сек, затем 2 сек (экспоненциально).
+    private static final long[] RETRY_DELAY_MS = new long[]{1000L, 2000L};
+
+    /**
+     * Есть ли активная сеть. Перед любым HTTP-запросом нужно позвать этот
+     * метод: если сети нет — сразу переходим к офлайн-фолбэку, не дожидаясь
+     * таймаута в 5 секунд (FR-NET-07).
+     */
+    public static boolean isNetworkAvailable(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            NetworkInfo ni = cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (Exception e) {
+            // Любая ошибка — лучше считать, что сети нет, чем ждать таймаут.
+            return false;
+        }
+    }
+
     /** POST-запрос с JSON-телом. Возвращает JSONObject ответа (или null). */
     public static JSONObject post(String path, JSONObject body) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            if (attempt > 0) {
+                // Экспоненциальная пауза между повторами: 1с, 2с (FR-NET-03).
+                long delay = RETRY_DELAY_MS[Math.min(attempt - 1, RETRY_DELAY_MS.length - 1)];
+                try { Thread.sleep(delay); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            try {
+                return postOnce(path, body);
+            } catch (Exception e) {
+                last = e;
+                // Повторяем только сетевые ошибки; 4xx/5xx повторять бессмысленно.
+                if (e instanceof ServerHttpError) throw e;
+            }
+        }
+        if (last != null) throw last;
+        throw new Exception("Сервер недоступен");
+    }
+
+    /** GET-запрос. Возвращает JSONObject ответа. */
+    public static JSONObject get(String path) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            if (attempt > 0) {
+                long delay = RETRY_DELAY_MS[Math.min(attempt - 1, RETRY_DELAY_MS.length - 1)];
+                try { Thread.sleep(delay); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            try {
+                return getOnce(path);
+            } catch (Exception e) {
+                last = e;
+                if (e instanceof ServerHttpError) throw e;
+            }
+        }
+        if (last != null) throw last;
+        throw new Exception("Сервер недоступен");
+    }
+
+    /** Исключение для HTTP-ошибок 4xx/5xx — не ретраим. */
+    private static class ServerHttpError extends Exception {
+        ServerHttpError(String message) { super(message); }
+    }
+
+    private static JSONObject postOnce(String path, JSONObject body) throws Exception {
         URL url = new URL(BASE_URL + path);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("POST");
@@ -48,13 +126,12 @@ public class Server {
         JSONObject json = new JSONObject(text);
         if (code >= 400) {
             String detail = json.optString("detail", text);
-            throw new Exception("HTTP " + code + ": " + detail);
+            throw new ServerHttpError("HTTP " + code + ": " + detail);
         }
         return json;
     }
 
-    /** GET-запрос. Возвращает JSONObject ответа. */
-    public static JSONObject get(String path) throws Exception {
+    private static JSONObject getOnce(String path) throws Exception {
         URL url = new URL(BASE_URL + path);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("GET");
@@ -68,7 +145,7 @@ public class Server {
         JSONObject json = new JSONObject(text);
         if (code >= 400) {
             String detail = json.optString("detail", text);
-            throw new Exception("HTTP " + code + ": " + detail);
+            throw new ServerHttpError("HTTP " + code + ": " + detail);
         }
         return json;
     }

@@ -8,6 +8,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
@@ -16,11 +18,8 @@ import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.ArrayList;
 import java.util.UUID;
 import org.json.JSONArray;
@@ -56,6 +55,16 @@ public class MainActivity extends Activity {
     private String fingerprint = "";
     private LinearLayout root;
 
+    // Экстра Intent для автозапуска вопросов: оверлей-блокировщик открывает
+    // приложение с этим флагом, и MainActivity сразу показывает пример для
+    // решения (без промежуточного экрана «Заблокирован»/«Доступ разрешён»).
+    public static final String EXTRA_START_QUIZ = "start_quiz";
+
+    // Устанавливается из onCreate/onNewIntent, пока initFromServer() ещё
+    // идёт в фоне (не заблокирован до конца инициализации). Сбрасывается
+    // в maybeAutoStartQuiz() сразу после запуска вопросов.
+    private volatile boolean pendingQuizStart = false;
+
     // Вопросы
     private JSONArray questions;
     private int curIndex = 0;
@@ -68,10 +77,19 @@ public class MainActivity extends Activity {
     // Ответ вводится учеником вручную (без готовых вариантов)
     private EditText answerInput;
 
+    // Кэш view экрана вопроса (FR-PERF-05): строим один раз на сессию квиза,
+    // при переходе к следующему вопросу меняем только текст и видимость.
+    private boolean quizPanelBuilt = false;
+    private Button btnSubmitQuiz;
+    private Button btnBonusDone;
+
     // Таймер доступа к телефону — виден всегда, в том числе во время тестирования
     private long unlockUntil = 0;          // момент разблокировки (мс), 0 = заблокирован
     private TextView tvUnlock;             // строка «Заблокируется через m:ss» на экранах
-    private Timer unlockTicker;            // обновление таймера доступа 1 раз/сек
+    // Секундный тик через Handler (не Timer — FR-PERF-04): один Runnable переиспользуется,
+    // не плодит потоки и легко останавливается в onPause/onDestroy (FR-MEM-02).
+    private Handler unlockTickerHandler;
+    private Runnable unlockTickerTask;
     private boolean onUnlockedScreen = false;  // сейчас показан экран «Доступ разрешён»
 
     // Треб.: проверка «время закончилось» выполняется в MonitorService
@@ -81,18 +99,41 @@ public class MainActivity extends Activity {
     private BlockerOverlay blocker;
     private boolean blockerActive = false; // панель сейчас показана
 
+    // Кэш view экрана блокировки (FR-PERF-01): строится один раз, повторные
+    // showLocked() переиспользуют готовые TextView/Button.
+    private boolean lockedScreenBuilt = false;
+    private TextView tvLockedTitle;
+    private TextView tvLockedSub;
+    private Button btnStartQuiz;
+    private Button btnParentLocked;      // кнопка «Родительский режим» на экране блокировки
+
+    // Кэш view экрана «Доступ разрешён» (FR-PERF-01).
+    private boolean unlockedScreenBuilt = false;
+    private TextView tvUnlockedTitle;
+    private TextView tvUnlockedSub;
+    private TextView tvCountdownBig;
+    private Button btnSolve;
+    private Button btnClose;
+
+    // Кэш view экрана ошибки (FR-PERF-01): переиспользуем, меняя текст.
+    private boolean errorScreenBuilt = false;
+    private TextView tvErrorText;
+    private Button btnErrorRetry;
+    private String lastErrorMsg = "";
+    private boolean errorScreenShowing = false;
+
+    // Кэш view экрана загрузки (FR-PERF-01).
+    private TextView tvLoading;
+
     // Добровольная тренировка, когда доступ уже есть: решаем примеры
     // заранее, чтобы накопить минуты на будущее (кнопка «Решать задачи»).
     // Сколько минут даёт верный ответ — зависит от веса вопроса.
     private boolean bonusQuiz = false;
 
     // Офлайн-режим (треб. 5): кэш вопросов + очередь ответов
+    // Ключи live в QuestionStore ("offline_cache"); здесь остаётся только имя
+    // префса для LocalUnlock (локальная «продлёнка»).
     private static final String PREFS_OFFLINE = "offline_cache";
-    private static final String KEY_QS_CACHE = "questions_cache";      // JSON-массив вопросов (с correct_answer)
-    private static final String KEY_LAST_SYNC = "last_sync_ms";        // когда обновляли кэш
-    private static final String KEY_PENDING = "pending_answers";       // JSON-массив неотправленных ответов
-    private static final int SYNC_NEEDED_MIN = 10; // синхронизируем ответы реже, чтобы не грузить сервер
-    private long lastSyncMs = 0;
 
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
@@ -111,15 +152,18 @@ public class MainActivity extends Activity {
         blocker = new BlockerOverlay(this, new BlockerOverlay.Callbacks() {
             public void onBlockerOpenApp() {
                 // Панель уже скрыта в BlockerOverlay (hide() вызывается первым
-                // действием в onClick). Здесь — только вывести Activity на
-                // передний план. Флаги FR-OVR-02.3.7: NEW_TASK обязателен для
-                // старта Activity из оверлея/сервиса, SINGLE_TOP + CLEAR_TOP —
-                // чтобы не плодить лишние экземпляры.
+                // действием в onClick). Здесь — вывести Activity на передний план.
+                // Флаги FR-OVR-02.3.7: NEW_TASK обязателен для старта Activity
+                // из оверлея/сервиса, SINGLE_TOP + CLEAR_TOP — чтобы не плодить
+                // лишние экземпляры.
+                // EXTRA_START_QUIZ: доставленный интент сразу запускает пример
+                // (см. maybeAutoStartQuiz) после инициализации.
                 try {
                     Intent i = new Intent(MainActivity.this, MainActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                             | Intent.FLAG_ACTIVITY_SINGLE_TOP
                             | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    i.putExtra(EXTRA_START_QUIZ, true);
                     startActivity(i);
                 } catch (Exception e) {
                     // Игнорируем: тренажёр может быть недоступен (например,
@@ -140,6 +184,14 @@ public class MainActivity extends Activity {
         // Родительский контроль:
         //  - при первом запуске просим задать пароль и активировать защиту;
         //  - при повторных запусках ребёнок пользуется тренажёром.
+        //
+        // Автозапуск вопросов из оверлея: если Activity создана заново (standard
+        // launch mode) с EXTRA_START_QUIZ, запоминаем флаг. Quiz стартанёт
+        // в maybeAutoStartQuiz() после регистрации/инициализации (initFromServer).
+        if (getIntent() != null && getIntent().hasExtra(EXTRA_START_QUIZ)) {
+            pendingQuizStart = true;
+        }
+
         if (!ParentGuard.hasPassword(this)) {
             showParentSetup();
         } else {
@@ -148,6 +200,21 @@ public class MainActivity extends Activity {
 
         // Право «поверх других приложений» нужно для оверлея-блокировщика.
         ensureOverlayPermission();
+    }
+
+    /**
+     * Повторная доставка Intent (SINGLE_TOP): когда MainActivity уже открыта,
+     * а оверлей-блокировщик запускает её с EXTRA_START_QUIZ, новый Intent
+     * приходит сюда, а не в onCreate. Запоминаем флаг — вопрос стартанёт
+     * в maybeAutoStartQuiz() (вызывается в конце initFromServer()).
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.hasExtra(EXTRA_START_QUIZ)) {
+            pendingQuizStart = true;
+        }
     }
 
     /** Основной рабочий сценарий: регистрация + проверка доступа. */
@@ -345,11 +412,34 @@ public class MainActivity extends Activity {
     /** Регистрация устройства и проверка доступа. */
     private void initFromServer() {
         try {
+            // FR-NET-07: без сети не ходим на сервер (не ждём таймаут).
+            if (!Server.isNetworkAvailable(this)) {
+                // Офлайн-режим: восстанавливаем локальное состояние доступа.
+                long local = LocalUnlock.get(this);
+                if (local > unlockUntil) unlockUntil = local;
+                if (unlockUntil > 0) {
+                    AccessState.setUnlockUntil(this, unlockUntil);
+                    applyAccessScreen();
+                } else {
+                    showLocked();
+                }
+                MonitorService.start(this);
+                // Офлайн-путь тоже завершает инициализацию: если пользователь
+                // пришёл из оверлея с EXTRA_START_QUIZ — сразу открываем вопросы.
+                maybeAutoStartQuiz();
+                return;
+            }
             JSONObject body = new JSONObject();
             body.put("android_id", androidId);
             JSONObject reg = Server.post("/api/register", body);
             fingerprint = reg.optString("fingerprint");
+            // Сохраняем отпечаток: он нужен MonitorService для фоновой
+            // синхронизации очереди ответов при появлении сети (FR-NET-09).
+            QuestionStore.setFingerprint(this, fingerprint);
             refreshState();
+            // Инициализация завершена: запускаем вопросы, если пришли из
+            // оверлея-блокировщика с EXTRA_START_QUIZ.
+            maybeAutoStartQuiz();
         } catch (Exception e) {
             showError("Нет связи с сервером\n" + Server.BASE_URL + "\n\n" + e.getMessage());
         }
@@ -357,12 +447,22 @@ public class MainActivity extends Activity {
 
     private void refreshState() {
         try {
-            // Синхронизируем накопленные офлайн-ответы и обновляем кэш вопросов
-            syncPendingAnswers();
-            refreshQuestionCache();
+            // FR-NET-07: без сети не выполняем сетевые вызовы.
+            if (!Server.isNetworkAvailable(this)) {
+                if (unlockUntil > System.currentTimeMillis()) {
+                    applyAccessScreen();
+                } else {
+                    showLocked();
+                }
+                return;
+            }
+            // Синхронизируем накопленные офлайн-ответы и обновляем кэш вопросов.
+            // Методы QuestionStore сами ограничивают частоту (throttle, FR-NET-04/05).
+            QuestionStore.syncPending(this, fingerprint);
+            QuestionStore.refreshQuestionCache(this, fingerprint);
 
             JSONObject st = Server.get("/api/state?fingerprint=" + fingerprint);
-            long until = ISO8601ToMillis(st.optString("unlocked_until", ""));
+            long until = QuestionStore.toMillis(st.optString("unlocked_until", ""));
             // НЕ затираем локальное продление времени: если сервер вернул 0
             // или значение меньше текущего (например, офлайн-ответ ещё не
             // синхронизирован), оставляем то, что уже есть.
@@ -397,40 +497,85 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Автозапуск вопросов после завершения инициализации (из оверлея
+     * с EXTRA_START_QUIZ). Вызывается в конце initFromServer() по обоим
+     * путям (онлайн refreshState и офлайн ранний выход). Флаг осознанно
+     * не сбрасываем при пустом кэше вопросов: quiz в force-режиме сам
+     * покажет «Нет вопросов для тренировки», а повторное нажатие «Решить
+     * задачи» в оверлее пришлёт intent заново.
+     */
+    private void maybeAutoStartQuiz() {
+        if (!pendingQuizStart) {
+            return;
+        }
+        if (fingerprint == null || fingerprint.isEmpty()) {
+            return;
+        }
+        pendingQuizStart = false;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                startQuestions(false);
+            }
+        });
+    }
+
     /** Экран блокировки: нужно отвечать на вопросы. */
     private void showLocked() {
         runOnUiThread(new Runnable() {
             public void run() {
-                root.removeAllViews();
                 onUnlockedScreen = false;
+                errorScreenShowing = false;
 
-                tvUnlock = makeUnlockTimerLabel();
-                updateUnlockTimerUi();
-                root.addView(tvUnlock);
-                root.addView(makeSpace(8));
+                // Строим экран один раз и переиспользуем готовые view (FR-PERF-01).
+                if (!lockedScreenBuilt) {
+                    root.removeAllViews();
 
-                TextView title = makeText("Телефон заблокирован", 30, COLOR_TEXT, true);
-                TextView sub = makeText("Чтобы получить доступ,\nреши примеры без ошибок!", 20, COLOR_SUB, false);
-                Button start = makeButton("Начать занятия");
-                start.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        if (onUnlockedScreen) {
-                            // Доступ уже есть — запускаем добровольную тренировку,
-                            // чтобы накопить время на будущее.
-                            startQuestions(true);
-                        } else {
-                            startQuestions(false);
+                    tvUnlock = makeUnlockTimerLabel();
+                    updateUnlockTimerUi();
+                    root.addView(tvUnlock);
+                    root.addView(makeSpace(8));
+
+                    tvLockedTitle = makeText("Телефон заблокирован", 30, COLOR_TEXT, true);
+                    tvLockedSub = makeText("Чтобы получить доступ,\nреши примеры без ошибок!", 20, COLOR_SUB, false);
+                    btnStartQuiz = makeButton("Начать занятия");
+                    btnStartQuiz.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            if (onUnlockedScreen) {
+                                // Доступ уже есть — запускаем добровольную тренировку,
+                                // чтобы накопить время на будущее.
+                                startQuestions(true);
+                            } else {
+                                startQuestions(false);
+                            }
                         }
-                    }
-                });
+                    });
 
-                root.addView(title);
-                root.addView(makeSpace(24));
-                root.addView(sub);
-                root.addView(makeSpace(24));
-                root.addView(start);
-                root.addView(makeSpace(24));
-                root.addView(makeParentButton());
+                    root.addView(tvLockedTitle);
+                    root.addView(makeSpace(24));
+                    root.addView(tvLockedSub);
+                    root.addView(makeSpace(24));
+                    root.addView(btnStartQuiz);
+                    root.addView(makeSpace(24));
+                    btnParentLocked = makeParentButton();
+                    root.addView(btnParentLocked);
+                    lockedScreenBuilt = true;
+                } else {
+                    // Экран уже построен — просто пересобираем из кэша (FR-PERF-01):
+                    // removeAllViews не создаёт новые view, а только перевешивает готовые.
+                    root.removeAllViews();
+                    root.addView(tvUnlock);
+                    root.addView(makeSpace(8));
+                    root.addView(tvLockedTitle);
+                    root.addView(makeSpace(24));
+                    root.addView(tvLockedSub);
+                    root.addView(makeSpace(24));
+                    root.addView(btnStartQuiz);
+                    root.addView(makeSpace(24));
+                    root.addView(btnParentLocked);
+                }
+                updateUnlockTimerUi();
             }
         });
     }
@@ -444,6 +589,11 @@ public class MainActivity extends Activity {
         showLoading("Загружаем вопросы…");
         new Thread(new Runnable() {
             public void run() {
+                // FR-NET-07: если сети нет — сразу офлайн, не ждём таймаут 5с.
+                if (!Server.isNetworkAvailable(MainActivity.this)) {
+                    answerWithOfflineQuestion(bonus, null);
+                    return;
+                }
                 try {
                     JSONObject body = new JSONObject();
                     body.put("fingerprint", fingerprint);
@@ -451,29 +601,48 @@ public class MainActivity extends Activity {
                     beginQuiz(quiz, bonus);
                 } catch (Exception e) {
                     // Нет сети — пробуем офлайн из кэша
-                    JSONObject offline = pickOfflineQuestion();
-                    if (offline != null) {
-                        beginQuiz(offline, bonus);
-                        toast("Нет связи — вопросы из кэша");
-                    } else {
-                        if (bonus) {
-                            // Бонусную тренировку можно пропустить — возвращаемся к таймеру
-                            applyAccessScreen();
-                        } else {
-                            showError("Не удалось загрузить вопросы:\n" + e.getMessage());
-                        }
-                    }
+                    answerWithOfflineQuestion(bonus, e);
                 }
             }
         }).start();
     }
 
+    /** Офлайн-фолбэк загрузки вопроса из кэша (FR-NET-07). */
+    private void answerWithOfflineQuestion(final boolean bonus, final Exception error) {
+        JSONObject offline = pickOfflineQuestion();
+        if (offline != null) {
+            // Кэш хранит «сырой» вопрос ({question_id, text, weight, minutes, ...}),
+            // а beginQuiz ждёт серверный формат {question:{...}}. Без обёртки
+            // тренировка вместо вопроса показывала «Нет вопросов для тренировки».
+            JSONObject wrapped = new JSONObject();
+            try {
+                wrapped.put("question", offline);
+            } catch (Exception e) {
+                // На практике недостижимо: put(String, JSONObject) не бросает.
+            }
+            beginQuiz(wrapped, bonus);
+            toast("Нет связи — вопросы из кэша");
+        } else {
+            if (bonus) {
+                // Бонусную тренировку можно пропустить — возвращаемся к таймеру
+                applyAccessScreen();
+            } else {
+                showError("Не удалось загрузить вопросы:\n"
+                        + (error != null ? error.getMessage() : "нет сети"));
+            }
+        }
+    }
+
     private void showLoading(String msg) {
         runOnUiThread(new Runnable() {
             public void run() {
+                errorScreenShowing = false;
                 root.removeAllViews();
-                TextView t = makeText(msg, 22, COLOR_SUB, false);
-                root.addView(t);
+                if (tvLoading == null) {
+                    tvLoading = makeText("", 22, COLOR_SUB, false);
+                }
+                tvLoading.setText(msg);
+                root.addView(tvLoading);
             }
         });
     }
@@ -511,86 +680,113 @@ public class MainActivity extends Activity {
 
     /** Отрисовка текущего вопроса. */
     private void renderQuestion() {
-        root.removeAllViews();
-        onUnlockedScreen = false;
-
+        errorScreenShowing = false;
         JSONObject q = questions.optJSONObject(curIndex);
-        tvQuestion = makeText(q.optString("text"), 44, COLOR_TEXT, true);
-
-        // Сколько минут доступа принесёт верный ответ (поле приходит с сервера
-        // в «minutes»; в старом кэше может отсутствовать — тогда берём вес).
-        int minutes = questionRewardMinutes(q);
-        tvReward = makeText("+ " + minutes + " мин за верный ответ", 20, COLOR_ACCENT, true);
-        tvReward.setGravity(android.view.Gravity.CENTER);
-
-        // Таймер доступа виден и во время тестирования
-        tvUnlock = makeUnlockTimerLabel();
-        updateUnlockTimerUi();
-
-        // Ответ вводится учеником вручную (без готовых вариантов ответа)
-        answerInput = new EditText(MainActivity.this);
-        answerInput.setHint("Введи ответ");
-        // Треб.: вводимый текст и подсказка — белые (на тёмном фоне)
-        answerInput.setTextColor(Color.WHITE);
-        answerInput.setHintTextColor(Color.WHITE);
-        answerInput.setTextSize(28);
-        // Enter на клавиатуре = кнопка «Ответить»
-        answerInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
-        answerInput.setSingleLine(true);
-        answerInput.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
-            public boolean onEditorAction(android.widget.TextView v, int actionId, KeyEvent event) {
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
-                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                    submitAnswerText();
-                    return true;
-                }
-                return false;
-            }
-        });
-
-        answersPanel = new LinearLayout(MainActivity.this);
-        answersPanel.setOrientation(LinearLayout.VERTICAL);
-        answersPanel.setPadding(8, 8, 8, 8);
-
-        Button submit = makeButton("Ответить");
-        submit.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { submitAnswerText(); }
-        });
-
-        answersPanel.addView(makeSpace(8));
-        answersPanel.addView(answerInput);
-        answersPanel.addView(makeSpace(12));
-        answersPanel.addView(submit);
-
-        // В добровольной тренировке (доступ уже есть) можно закончить досрочно —
-        // копим время на будущее и возвращаемся к таймеру доступа.
-        if (bonusQuiz) {
-            answersPanel.addView(makeSpace(8));
-            Button done = makeButton("Готово");
-            done.setTextSize(18);
-            done.setBackgroundColor(COLOR_BG);
-            done.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { finishBonusQuiz(); }
-            });
-            answersPanel.addView(done);
+        if (q == null) {
+            showError("Ошибка: вопрос не найден");
+            return;
         }
 
-        tvStatus = makeText(" ", 18, COLOR_SUB, false);
+        // Строим панель вопроса один раз на сессию и переиспользуем (FR-PERF-05).
+        if (!quizPanelBuilt) {
+            root.removeAllViews();
+            tvUnlock = makeUnlockTimerLabel();
+            tvQuestion = makeText("", 44, COLOR_TEXT, true);
+            tvReward = makeText("", 20, COLOR_ACCENT, true);
+            tvReward.setGravity(android.view.Gravity.CENTER);
+            answerInput = new EditText(MainActivity.this);
+            answerInput.setHint("Введи ответ");
+            answerInput.setTextColor(Color.WHITE);
+            answerInput.setHintTextColor(Color.WHITE);
+            answerInput.setTextSize(28);
+            // Enter на клавиатуре = кнопка «Ответить» (FR-UX-07)
+            answerInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+            answerInput.setSingleLine(true);
+            answerInput.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
+                public boolean onEditorAction(android.widget.TextView v, int actionId, KeyEvent event) {
+                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                            || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                            || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                        submitAnswerText();
+                        return true;
+                    }
+                    return false;
+                }
+            });
 
-        root.addView(tvUnlock);
-        root.addView(makeSpace(8));
-        root.addView(tvQuestion);
-        root.addView(makeSpace(6));
-        root.addView(tvReward);
-        root.addView(makeSpace(12));
-        root.addView(answersPanel);
-        root.addView(makeSpace(12));
-        root.addView(tvStatus);
+            answersPanel = new LinearLayout(MainActivity.this);
+            answersPanel.setOrientation(LinearLayout.VERTICAL);
+            answersPanel.setPadding(8, 8, 8, 8);
+
+            btnSubmitQuiz = makeButton("Ответить");
+            btnSubmitQuiz.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { submitAnswerText(); }
+            });
+
+            answersPanel.addView(makeSpace(8));
+            answersPanel.addView(answerInput);
+            answersPanel.addView(makeSpace(12));
+            answersPanel.addView(btnSubmitQuiz);
+
+            // В добровольной тренировке (доступ уже есть) можно закончить досрочно —
+            // копим время на будущее и возвращаемся к таймеру доступа.
+            btnBonusDone = makeButton("Готово");
+            btnBonusDone.setTextSize(18);
+            btnBonusDone.setBackgroundColor(COLOR_BG);
+            btnBonusDone.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { finishBonusQuiz(); }
+            });
+
+            tvStatus = makeText(" ", 18, COLOR_SUB, false);
+
+            root.addView(tvUnlock);
+            root.addView(makeSpace(8));
+            root.addView(tvQuestion);
+            root.addView(makeSpace(6));
+            root.addView(tvReward);
+            root.addView(makeSpace(12));
+            root.addView(answersPanel);
+            root.addView(makeSpace(12));
+            root.addView(tvStatus);
+            quizPanelBuilt = true;
+        } else {
+            // Панель уже собрана — перевешиваем в root (removeAllViews не создаёт view).
+            root.removeAllViews();
+            root.addView(tvUnlock);
+            root.addView(makeSpace(8));
+            root.addView(tvQuestion);
+            root.addView(makeSpace(6));
+            root.addView(tvReward);
+            root.addView(makeSpace(12));
+            root.addView(answersPanel);
+            root.addView(makeSpace(12));
+            root.addView(tvStatus);
+        }
+
+        // Обновляем только тексты (FR-PERF-05).
+        int minutes = questionRewardMinutes(q);
+        tvQuestion.setText(q.optString("text"));
+        tvReward.setText("+ " + minutes + " мин за верный ответ");
+        updateUnlockTimerUi();
+        // Новый вопрос — поле ответа и статус снова чистые:
+        // предыдущий введённый ответ стирается, чтобы ребёнок не отправил
+        // его случайно повторно.
+        if (answerInput != null) answerInput.setText("");
+        if (tvStatus != null) {
+            tvStatus.setText("");
+            tvStatus.setTextColor(COLOR_SUB);
+        }
+        // Кнопка «Готово» нужна только в добровольной тренировке.
+        if (btnBonusDone.getParent() == null && bonusQuiz) {
+            answersPanel.addView(makeSpace(8));
+            answersPanel.addView(btnBonusDone);
+        } else if (btnBonusDone.getParent() != null && !bonusQuiz) {
+            answersPanel.removeView(btnBonusDone);
+        }
 
         answering = true;
 
-        // Каретка (фокус) должна быть в поле ввода, а клавиатура открыта.
+        // Каретка (фокус) должна быть в поле ввода, а клавиатура открыта (FR-UX-06).
         answerInput.requestFocus();
         answerInput.post(new Runnable() {
             public void run() {
@@ -611,26 +807,31 @@ public class MainActivity extends Activity {
 
     /** Запуск/перезапуск секундного обновления счётчика до разблокировки. */
     private void startUnlockTicker() {
-        if (unlockTicker != null) {
-            try { unlockTicker.cancel(); } catch (Exception e) { }
+        // Идемпотентно: если тик уже запущен, не плодим второй Runnable
+        // (FR-PERF-04, FR-MEM-04).
+        if (unlockTickerHandler != null && unlockTickerTask != null) return;
+        if (unlockTickerHandler == null) {
+            unlockTickerHandler = new Handler(Looper.getMainLooper());
         }
-        unlockTicker = new Timer();
-        unlockTicker.scheduleAtFixedRate(new TimerTask() {
+        unlockTickerTask = new Runnable() {
+            @Override
             public void run() {
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        updateUnlockTimerUi();
-                    }
-                });
+                updateUnlockTimerUi();
+                if (unlockTickerHandler != null) {
+                    try { unlockTickerHandler.postDelayed(unlockTickerTask, 1000); } catch (Exception e) { }
+                }
             }
-        }, 1000, 1000);
+        };
+        // Первый тик — сразу, потом раз в секунду.
+        try { unlockTickerHandler.post(unlockTickerTask); } catch (Exception e) { }
     }
 
     private void stopUnlockTicker() {
-        if (unlockTicker != null) {
-            try { unlockTicker.cancel(); } catch (Exception e) { }
-            unlockTicker = null;
+        if (unlockTickerHandler != null) {
+            try { unlockTickerHandler.removeCallbacksAndMessages(null); } catch (Exception e) { }
         }
+        unlockTickerTask = null;
+        // Handler оставляем: он переиспользуется; обнуляем в onDestroy (FR-MEM-02).
     }
 
     /**
@@ -746,6 +947,11 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
+                // FR-NET-07: если сети нет — сразу офлайн-ответ, не ждём таймаут.
+                if (!Server.isNetworkAvailable(MainActivity.this)) {
+                    applyOfflineAnswer(q, text);
+                    return;
+                }
                 try {
                     JSONObject body = new JSONObject();
                     body.put("fingerprint", fingerprint);
@@ -759,13 +965,18 @@ public class MainActivity extends Activity {
                     handleAnswer(res);
                 } catch (Exception e) {
                     // Нет сети — отвечаем локально по кэшу и кладём ответ в очередь
-                    JSONObject local = answerOffline(q, text, 0);
-                    if (local != null) {
-                        handleAnswer(local);
-                        toast("Нет связи — ответ сохранён локально");
-                    } else {
-                        showError("Ошибка отправки ответа:\n" + e.getMessage());
-                    }
+                    applyOfflineAnswer(q, text);
+                }
+            }
+
+            /** Офлайн-фолбэк ответа: локальная проверка и очередь (FR-NET-07). */
+            private void applyOfflineAnswer(final JSONObject q, final String text) {
+                JSONObject local = answerOffline(q, text, 0);
+                if (local != null) {
+                    handleAnswer(local);
+                    toast("Нет связи — ответ сохранён локально");
+                } else {
+                    showError("Ошибка отправки ответа:\nнет сети");
                 }
             }
         }).start();
@@ -785,7 +996,7 @@ public class MainActivity extends Activity {
         // При верном ответе сервер присылает новый unlocked_until — обновляем таймер
         final JSONObject ar = res.optJSONObject("answer_result");
         long newUntil = 0;
-        if (ar != null) newUntil = ISO8601ToMillis(ar.optString("unlocked_until", ""));
+        if (ar != null) newUntil = QuestionStore.toMillis(ar.optString("unlocked_until", ""));
         if (newUntil <= 0 && correct && LocalUnlock.get(MainActivity.this) > 0) newUntil = LocalUnlock.get(MainActivity.this);
         // Страховка: если сервер вернул correct=true, но без валидного unlocked_until —
         // добавляем минуты локально (см. вопрос, по которому ответили).
@@ -825,8 +1036,10 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 2. Небольшая пауза, чтобы ученик увидел результат
-        try { Thread.sleep(900); } catch (Exception e) { }
+        // 2. Пауза, чтобы ученик увидел результат ответа: верный ответ
+        //    (или подсказка при ошибке) показывается 5 секунд, затем поле
+        //    ввода очищается и появляется следующий вопрос.
+        try { Thread.sleep(5000); } catch (Exception e) { }
 
         // 3. Переходим к следующему вопросу (сервер возвращает его в next_question)
         final JSONObject fNext = next;
@@ -889,28 +1102,6 @@ public class MainActivity extends Activity {
     private JSONArray loadQuestionCache() {
         // Общий хелпер в QuestionStore (используется и MonitorService).
         return QuestionStore.loadCache(this);
-    }
-
-    /** Обновление кэша вопросов с сервера (вызывается при появлении сети). */
-    private void refreshQuestionCache() {
-        if (fingerprint.length() == 0) return;
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    JSONObject cache = Server.get("/api/questions/cache?fingerprint=" + fingerprint);
-                    JSONArray qs = cache.optJSONArray("questions");
-                    if (qs != null && qs.length() > 0) {
-                        offlinePrefs().edit()
-                                .putString(KEY_QS_CACHE, qs.toString())
-                                .putLong(KEY_LAST_SYNC, System.currentTimeMillis())
-                                .commit();
-                        lastSyncMs = System.currentTimeMillis();
-                    }
-                } catch (Exception e) {
-                    // нет сети — молча пропускаем, кэш остаётся старым
-                }
-            }
-        }).start();
     }
 
     /** Сколько минут доступа принесёт верный ответ на этот вопрос (офлайн-кэш/сервер). */
@@ -1002,137 +1193,16 @@ public class MainActivity extends Activity {
 
     /** Добавляет офлайн-ответ в очередь неотправленного на сервер. */
     private void enqueuePendingAnswer(JSONObject ans) {
-        try {
-            JSONArray pending = new JSONArray(offlinePrefs().getString(KEY_PENDING, "[]"));
-            // Не дублируем одинаковые токены
-            boolean dup = false;
-            for (int i = 0; i < pending.length(); i++) {
-                JSONObject p = pending.optJSONObject(i);
-                if (p.optString("answer_token").equals(ans.optString("answer_token"))) { dup = true; break; }
-            }
-            if (!dup) pending.put(ans);
-            offlinePrefs().edit().putString(KEY_PENDING, pending.toString()).commit();
-        } catch (Exception e) { }
-    }
-
-    /** Отправляет накопленные офлайн-ответы на сервер и очищает очередь. */
-    private void syncPendingAnswers() {
-        if (fingerprint.length() == 0) return;
-        try {
-            JSONArray pending = new JSONArray(offlinePrefs().getString(KEY_PENDING, "[]"));
-            if (pending.length() == 0) return;
-
-            JSONObject body = new JSONObject();
-            body.put("fingerprint", fingerprint);
-            body.put("items", pending);
-            JSONObject res = Server.post("/api/questions/sync", body);
-
-            long newUntil = ISO8601ToMillis(res.optString("unlocked_until", ""));
-            if (newUntil > 0) {
-                unlockUntil = newUntil;
-                // Сервер уже учёл все синхронизированные ответы — локальная
-                // «продлёнка» больше не нужна (если она не длиннее серверной).
-                long local = LocalUnlock.get(MainActivity.this);
-                if (newUntil >= local) LocalUnlock.set(MainActivity.this, 0);
-                startUnlockTicker();
-            }
-
-            // Очередь чистим от ВСЕХ ответов, о которых сервер дал ответ.
-            // Статус "applied" — ответ принят и применён, можно удалять.
-            // Статус "skipped" — ответ уже обработан ранее (повтор), либо вопрос
-            // удалён/отвечен недавно: это конечное состояние, держать его в
-            // очереди нельзя — иначе тот же ответ будет улетать на сервер при
-            // каждой синхронизации вечно (и через 7 дней снова применится,
-            // дав двойную награду).
-            java.util.Set<String> done = new java.util.HashSet<String>();
-            JSONArray results = res.optJSONArray("results");
-            if (results != null) {
-                for (int i = 0; i < results.length(); i++) {
-                    JSONObject r = results.optJSONObject(i);
-                    String token = r.optString("answer_token", "");
-                    String status = r.optString("status", "");
-                    if ("applied".equals(status) || "skipped".equals(status)) {
-                        if (token.length() > 0) done.add(token);
-                    }
-                }
-            }
-            JSONArray remaining = new JSONArray();
-            for (int i = 0; i < pending.length(); i++) {
-                JSONObject p = pending.optJSONObject(i);
-                if (!done.contains(p.optString("answer_token"))) remaining.put(p);
-            }
-            offlinePrefs().edit().putString(KEY_PENDING, remaining.toString()).commit();
-        } catch (Exception e) {
-            // нет сети — очередь остаётся
-        }
+        // Делгируем в QuestionStore — тот же ключ, та же логика (FR-NET).
+        QuestionStore.enqueuePendingAnswer(this, ans);
     }
 
     /**
-     * Парсер ISO-даты (yyyy-MM-ddTHH:mm:ss[.sss][±HH:MM|Z]) -> миллисекунды (UTC-момент).
-     *
-     * Важно: если в строке указан часовой пояс (например, сервер отдаёт UTC
-     * с суффиксом +00:00), его НУЖНО учесть. Иначе значение трактуется как
-     * локальное время устройства, и на эмуляторе с другим часовым поясом
-     * (Asia/Shanghai) доступ считался бы уже истёкшим.
+     * Парсер ISO-даты -> миллисекунды. Делегируем в QuestionStore.toMillis,
+     * чтобы у MainActivity и MonitorService был один общий парсер.
      */
     private long ISO8601ToMillis(String iso) {
-        if (iso == null) return 0;
-        try {
-            String s = iso.replace("T", " ").trim();
-            if (s.length() < 19) return 0;
-
-            // Ищем суффикс часового пояса: '+'/'-' после позиции 10 или 'Z'.
-            int tzIdx = -1;
-            boolean zulu = false;
-            for (int i = 10; i < s.length(); i++) {
-                char c = s.charAt(i);
-                if (c == '+' || c == '-') { tzIdx = i; break; }
-                if (c == 'Z' || c == 'z') { tzIdx = i; zulu = true; break; }
-            }
-            long valueOffsetMs = 0;
-            boolean hasZone = false;
-            if (tzIdx > 0) {
-                hasZone = true;
-                String tz = s.substring(tzIdx);
-                s = s.substring(0, tzIdx);
-                if (!zulu) {
-                    String digits = tz.substring(1).replace(":", "");
-                    if (digits.length() >= 4) {
-                        int hh = Integer.parseInt(digits.substring(0, 2));
-                        int mm = Integer.parseInt(digits.substring(2, 4));
-                        valueOffsetMs = (hh * 60L + mm) * 60L * 1000L;
-                    } else if (digits.length() >= 2) {
-                        int hh = Integer.parseInt(digits.substring(0, 2));
-                        valueOffsetMs = hh * 60L * 60L * 1000L;
-                    }
-                    if (tz.charAt(0) == '-') valueOffsetMs = -valueOffsetMs;
-                }
-            }
-            // отрезаем миллисекунды
-            int dot = s.indexOf('.');
-            if (dot > 0) s = s.substring(0, dot);
-
-            // формат: yyyy-MM-dd HH:mm:ss
-            String[] dateParts = s.split(" ")[0].split("-");
-            String[] timeParts = s.split(" ")[1].split(":");
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            cal.set(Integer.parseInt(dateParts[0]), Integer.parseInt(dateParts[1]) - 1,
-                    Integer.parseInt(dateParts[2]),
-                    Integer.parseInt(timeParts[0]), Integer.parseInt(timeParts[1]),
-                    Integer.parseInt(timeParts[2]));
-            cal.set(java.util.Calendar.MILLISECOND, 0);
-            long millis = cal.getTimeInMillis();
-            if (hasZone) {
-                // Calendar посчитал «настенное» время в локальной зоне.
-                // Приводим к UTC: millis = waitingUtc + localOffset - valueOffset.
-                long localOffsetMs = cal.get(java.util.Calendar.ZONE_OFFSET)
-                        + cal.get(java.util.Calendar.DST_OFFSET);
-                millis = millis + localOffsetMs - valueOffsetMs;
-            }
-            return millis;
-        } catch (Exception e) {
-            return 0;
-        }
+        return QuestionStore.toMillis(iso);
     }
 
     /** Экран «Доступ разрешён» с обратным отсчётом до блокировки. */
@@ -1142,40 +1212,57 @@ public class MainActivity extends Activity {
         startUnlockTicker();
         runOnUiThread(new Runnable() {
             public void run() {
-                root.removeAllViews();
                 onUnlockedScreen = true;
+                errorScreenShowing = false;
 
-                TextView title = makeText("🎉 Доступ разрешён!", 30, COLOR_GREEN, true);
-                TextView sub = makeText("Каждый верный ответ прибавляет минуты (зависит от веса вопроса).", 18, COLOR_SUB, false);
-                tvUnlock = makeText("--:--", 40, COLOR_ACCENT, true);
+                if (!unlockedScreenBuilt) {
+                    root.removeAllViews();
+
+                    tvUnlockedTitle = makeText("🎉 Доступ разрешён!", 30, COLOR_GREEN, true);
+                    tvUnlockedSub = makeText("Каждый верный ответ прибавляет минуты (зависит от веса вопроса).", 18, COLOR_SUB, false);
+                    tvUnlock = makeText("--:--", 40, COLOR_ACCENT, true);
+                    updateUnlockTimerUi();
+
+                    btnSolve = makeButton("Решать задачи");
+                    btnSolve.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            // Добровольная тренировка: решаем примеры заранее,
+                            // чтобы накопить время на будущее.
+                            startQuestions(true);
+                        }
+                    });
+
+                    btnClose = makeButton("Пользоваться телефоном");
+                    btnClose.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            // Закрываем Activity (возврат к рабочему столу)
+                            finish();
+                        }
+                    });
+
+                    root.addView(tvUnlockedTitle);
+                    root.addView(makeSpace(16));
+                    root.addView(tvUnlockedSub);
+                    root.addView(makeSpace(24));
+                    root.addView(tvUnlock);
+                    root.addView(makeSpace(24));
+                    root.addView(btnSolve);
+                    root.addView(makeSpace(12));
+                    root.addView(btnClose);
+                    unlockedScreenBuilt = true;
+                } else {
+                    root.removeAllViews();
+                    root.addView(tvUnlockedTitle);
+                    root.addView(makeSpace(16));
+                    root.addView(tvUnlockedSub);
+                    root.addView(makeSpace(24));
+                    root.addView(tvUnlock);
+                    root.addView(makeSpace(24));
+                    root.addView(btnSolve);
+                    root.addView(makeSpace(12));
+                    root.addView(btnClose);
+                }
                 updateUnlockTimerUi();
-
-                root.addView(title);
-                root.addView(makeSpace(16));
-                root.addView(sub);
-                root.addView(makeSpace(24));
-                root.addView(tvUnlock);
-                root.addView(makeSpace(24));
-
-                Button solve = makeButton("Решать задачи");
-                solve.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        // Добровольная тренировка: решаем примеры заранее,
-                        // чтобы накопить время на будущее.
-                        startQuestions(true);
-                    }
-                });
-
-                Button close = makeButton("Пользоваться телефоном");
-                close.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        // Закрываем Activity (возврат к рабочему столу)
-                        finish();
-                    }
-                });
-                root.addView(solve);
-                root.addView(makeSpace(12));
-                root.addView(close);
             }
         });
     }
@@ -1185,18 +1272,29 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
             public void run() {
                 root.removeAllViews();
-                TextView t = makeText(msg, 20, COLOR_RED, false);
-                root.addView(t);
-                Button retry = makeButton("Повторить");
-                retry.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        new Thread(new Runnable() {
-                            public void run() { initFromServer(); }
-                        }).start();
-                    }
-                });
-                root.addView(makeSpace(16));
-                root.addView(retry);
+                errorScreenShowing = true;
+                lastErrorMsg = msg;
+
+                if (!errorScreenBuilt) {
+                    tvErrorText = makeText("", 20, COLOR_RED, false);
+                    btnErrorRetry = makeButton("Повторить");
+                    btnErrorRetry.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            new Thread(new Runnable() {
+                                public void run() { initFromServer(); }
+                            }).start();
+                        }
+                    });
+                    root.addView(tvErrorText);
+                    root.addView(makeSpace(16));
+                    root.addView(btnErrorRetry);
+                    errorScreenBuilt = true;
+                } else {
+                    root.addView(tvErrorText);
+                    root.addView(makeSpace(16));
+                    root.addView(btnErrorRetry);
+                }
+                tvErrorText.setText(msg);
             }
         });
     }
@@ -1298,8 +1396,18 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void toast(String msg) {
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    /**
+     * Показ короткого сообщения. Безопасно вызывать из любого потока:
+     * Toast требует Looper, поэтому показ всегда переносим в главный поток
+     * (иначе «Can't toast on a thread that has not called Looper.prepare()»,
+     * например из фоновой загрузки вопроса/отправки ответа).
+     */
+    private void toast(final String msg) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     @Override
@@ -1310,6 +1418,31 @@ public class MainActivity extends Activity {
         // Свой оверлей убираем (Activity умирает), но MonitorService — НЕ
         // останавливаем: он продолжит блокировать телефон в фоне.
         if (blocker != null) hideBlockerPanel();
+        // Обнуляем ссылки на view и Handler, чтобы не течь (FR-MEM-02).
+        unlockTickerHandler = null;
+        unlockTickerTask = null;
+        tvQuestion = null;
+        tvReward = null;
+        tvStatus = null;
+        tvUnlock = null;
+        answerInput = null;
+        answersPanel = null;
+        tvLockedTitle = null;
+        tvLockedSub = null;
+        btnStartQuiz = null;
+        btnParentLocked = null;
+        tvUnlockedTitle = null;
+        tvUnlockedSub = null;
+        tvCountdownBig = null;
+        btnSolve = null;
+        btnClose = null;
+        tvErrorText = null;
+        btnErrorRetry = null;
+        tvLoading = null;
+        lockedScreenBuilt = false;
+        unlockedScreenBuilt = false;
+        errorScreenBuilt = false;
+        quizPanelBuilt = false;
     }
 
     @Override
