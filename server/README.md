@@ -4,12 +4,49 @@
 темы, вопросы, веса, прогресс учеников и выдаёт вопросы через REST API.
 Веб-админ-панель доступна по адресу `http://силенок.рф:4499/admin`.
 
-## Запуск
+## Установка и запуск (Ubuntu / Debian)
+
+Сервер — чистый FastAPI на Python; из системных пакетов нужны только
+`python3`, `python3-venv`, `python3-pip`. Кодировка админки: вход через
+браузер на `http://силенок.рф:4499/admin`.
+
+**Вариант для проверки (запуск в терминале):**
+
+```bash
+# 1) склонировать репозиторий и перейти в server/
+git clone <url-репозитория>.git && cd <репо>/server
+
+# 2) установить зависимости (Ubuntu: python3 + venv уже в системе)
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+# 3) открыть порт в фаерволе
+sudo ufw allow 4499/tcp
+
+# 4) запустить (Ctrl+C — остановить)
+python run.py               # http://0.0.0.0:4499, база trainer.db создаётся сама
+```
+
+**Вариант «на боевом сервере» (автозапуск через systemd):**
 
 ```bash
 cd server
-python -m pip install -r requirements.txt
-python run.py
+bash install_ubuntu.sh --service
+
+# проверка
+sudo systemctl status trainer
+curl http://localhost:4499/admin
+```
+
+Скрипт `install_ubuntu.sh` сам ставит системные пакеты, создаёт venv,
+устанавливает зависимости, открывает `4499/tcp` в ufw и поднимает службу
+`trainer.service` (шаблон юнита лежит рядом). Параметры:
+
+```bash
+bash install_ubuntu.sh --service                    # из папки server/ рабочей копии
+bash install_ubuntu.sh --service https://github.com/ЛОГИН/РЕПО.git   # сразу с клонированием
+bash install_ubuntu.sh                              # без --service: запуск в foreground
 ```
 
 Сервер поднимется на `http://0.0.0.0:4499`. При первом запуске автоматически

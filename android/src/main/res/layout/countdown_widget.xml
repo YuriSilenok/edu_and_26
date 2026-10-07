@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Раскладка виджета «Обратный отсчёт до блокировки».
+  Вертикальный LinearLayout на тёмном скруглённом фоне (#181A24).
+  Тексты и цвета задаются из кода (CountdownWidgetProvider.updateAll),
+  здесь только плейсхолдеры-значения по умолчанию.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg"
+    android:padding="8dip"
+    android:gravity="center">
+
+    <!-- Заголовок: «⏳ Доступ разрешён» / «🔒 Телефон заблокирован» / «Доступ не активен» -->
+    <TextView android:id="@+id/widget_title"
+        android:text="Доступ"
+        android:textSize="10dip"
+        android:textColor="#AAAFBE"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:gravity="center" />
+
+    <!-- Крупная строка m:ss; цвет меняется из кода (оранжевый/красный/серый) -->
+    <TextView android:id="@+id/widget_time"
+        android:text="--:--"
+        android:textSize="20dip"
+        android:textColor="#FF9F43"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:gravity="center" />
+
+    <!-- Подпись-статус: «Заблокируется через…» и т.п. -->
+    <TextView android:id="@+id/widget_status"
+        android:text="Заблокируется через…"
+        android:textSize="10dip"
+        android:textColor="#AAAFBE"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:gravity="center" />
+</LinearLayout>

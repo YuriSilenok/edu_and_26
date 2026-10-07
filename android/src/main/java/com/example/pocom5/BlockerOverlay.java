@@ -1,32 +1,37 @@
 package com.example.pocom5;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Полноэкранная «мешающая» панель, которая перекрывает весь экран и просит
- * решить пример, когда разрешённое время использования телефона закончилось.
+ * Полноэкранная «мешающая» панель-заглушка, которая перекрывает весь экран,
+ * когда разрешённое время использования телефона закончилось.
  *
  * Особенности:
- *  - поверх ВСЕХ окон (для TYPE_APPLICATION_OVERLAY / SYSTEM_ALERT_WINDOW);
- *  - содержит поле ввода ответа и кнопку «Проверить» — верный ответ даёт
- *    доступ к телефону (MainActivity продлевает время);
- *  - кнопки «назад»/закрытия перехватываются: панель нельзя просто закрыть;
- *  - убирается только когда время доступа продлено (в MainActivity).
+ *  - поверх ВСЕХ окон (TYPE_APPLICATION_OVERLAY / SYSTEM_ALERT_WINDOW);
+ *  - НЕ содержит поля ввода, текста вопроса и проверки ответа. На панели —
+ *    только заголовок «Время вышло», пояснение, кнопка «Открыть приложение»
+ *    и второстепенная кнопка «Родительский режим». Решение примера выполняется
+ *    в MainActivity после нажатия «Открыть приложение»;
+ *  - окно помечено FLAG_NOT_FOCUSABLE: оно НЕ принимает фокус ввода, поэтому
+ *    клавиатура не вызывается и клики обрабатываются сразу, без участия IME;
+ *  - кнопка «Открыть приложение» скрывает панель СИНХРОННО (без Handler.post,
+ *    без Thread) и вызывает callback onBlockerOpenApp — запуск MainActivity
+ *    выполняется вызывающим кодом;
+ *  - убирается также когда время доступа продлено (см. MonitorService.checkOnce).
  *
  * Ограничение Android: полностью «залочить» телефон обычное приложение не
  * может — пользователь может отключить разрешение «Поверх других приложений»
@@ -36,47 +41,70 @@ public class BlockerOverlay {
 
     /** Колбэки в MainActivity. */
     public interface Callbacks {
-        /** Верный/неверный ответ из панели. Проверка выполняется здесь. */
-        void onBlockerAnswer(String text);
+        /** Пользователь нажал «Открыть приложение»: открыть MainActivity. */
+        void onBlockerOpenApp();
         /** Пользователь нажал «Родительский режим» (вход по паролю в MainActivity). */
         void onBlockerParentMode();
     }
 
-    private final Activity activity;
+    private final Context context;
     private final Callbacks callbacks;
     private final WindowManager wm;
+    private Handler uiHandler;
 
     // Цвета (те же, что в buildPanel)
     private static final int COLOR_BG = Color.rgb(24, 26, 36);
     private static final int COLOR_ACCENT = Color.rgb(255, 159, 67);
-    private static final int COLOR_TEXT = Color.rgb(240, 240, 240);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
-    private static final int COLOR_GREEN = Color.rgb(76, 200, 120);
-    private static final int COLOR_RED = Color.rgb(230, 80, 80);
 
     private LinearLayout panel;
     private boolean shown = false;
 
-    // Минуты доступа за верный ответ на текущий вопрос (обновляются из MainActivity)
-    private int rewardMinutes = 5;
-    private TextView rewardView;
-
-    // Виджеты панели
-    private EditText input;
-    private Button submitBtn;
+    // Кнопки панели (нужны только для построения; нажатия обрабатываются
+    // синхронно внутри onClick — без выноса в отдельные методы).
+    private Button openAppBtn;
     private Button parentBtn;
-    private TextView status;
-    private TextView questionView;
 
     /** Проверка наличия права «поверх других приложений». */
     public static boolean canDrawOverlays(Context ctx) {
         return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx);
     }
 
-    public BlockerOverlay(Activity activity, Callbacks callbacks) {
-        this.activity = activity;
+    public BlockerOverlay(Context context, Callbacks callbacks) {
+        this.context = context;
         this.callbacks = callbacks;
-        this.wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+        this.wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        try {
+            this.uiHandler = new Handler(Looper.getMainLooper());
+        } catch (Exception e) {
+            this.uiHandler = null;
+        }
+    }
+
+    /** Выполнить задачу на главном потоке (looper). Не зависит от жизни Activity. */
+    private void onMainThread(final Runnable task) {
+        if (uiHandler != null) {
+            try {
+                uiHandler.post(task);
+                return;
+            } catch (Exception e) {
+                // Падение постинга — пробуем напрямую.
+            }
+        }
+        task.run();
+    }
+
+    /** Выполнить задачу на главном потоке с задержкой. */
+    private void onMainThreadDelayed(final Runnable task, long delayMs) {
+        if (uiHandler != null) {
+            try {
+                uiHandler.postDelayed(task, delayMs);
+                return;
+            } catch (Exception e) {
+                // Падение — выполняем сразу (норма для редких гонок).
+            }
+        }
+        task.run();
     }
 
     public boolean isShown() { return shown; }
@@ -84,12 +112,12 @@ public class BlockerOverlay {
     /** Открыть системный экран выдачи разрешения «Поверх других приложений». */
     public void requestOverlayPermission() {
         try {
-            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(activity)) {
+            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) {
                 Intent intent = new Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + activity.getPackageName()));
+                        Uri.parse("package:" + context.getPackageName()));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                activity.startActivity(intent);
+                context.startActivity(intent);
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -98,22 +126,30 @@ public class BlockerOverlay {
 
     /**
      * Показать панель поверх всех окон.
-     * questionText — пример для ввода (может быть null/пустым, тогда панель
-     * просто просит «перейти к тесту», но лучше передавать вопрос).
+     *
+     * Сигнатура сохраняется для обратной совместимости (вызовы из MonitorService
+     * и MainActivity), но questionText игнорируется: текст вопроса на панели
+     * НЕ отображается (FR-OVR-01.2.1, FR-OVR-01.2.7).
+     *
+     * Решение о том, показывать ли оверлей при отсутствии вопросов, принимает
+     * вызывающий код (MainActivity.showBlockerPanel / MonitorService.checkOnce
+     * проверяют QuestionStore.hasQuestions) — здесь панель строим всегда.
      */
     public void show(final String questionText) {
         if (shown) {
-            updateQuestionText(questionText);
+            // Панель уже на экране — повторный вызов ничего не делает:
+            // текст вопроса всё равно не отображается.
             return;
         }
-        if (!canDrawOverlays(activity)) {
+        if (!canDrawOverlays(context)) {
             // Нет права «поверх окон» — просим выдать его (системный экран).
             requestOverlayPermission();
             return;
         }
-        activity.runOnUiThread(new Runnable() {
+        onMainThread(new Runnable() {
             public void run() {
-                buildPanel(questionText);
+                if (shown) return;
+                buildPanel();
                 try {
                     wm.addView(panel, makeLayoutParams());
                     shown = true;
@@ -126,7 +162,7 @@ public class BlockerOverlay {
 
     /** Убрать панель. */
     public void hide() {
-        activity.runOnUiThread(new Runnable() {
+        onMainThread(new Runnable() {
             public void run() {
                 if (!shown || panel == null) return;
                 try {
@@ -140,40 +176,17 @@ public class BlockerOverlay {
         });
     }
 
-    /** Обновить текст примера, если панель уже показывается. */
-    private void updateQuestion(String questionText) {
-        if (panel == null || questionView == null) return;
-        if (questionText != null && questionText.length() > 0) {
-            questionView.setText(questionText);
-        }
-    }
-
-    /** Публичный метод обновления текста примера (вызывается из MainActivity). */
-    public void updateQuestionText(final String questionText) {
-        activity.runOnUiThread(new Runnable() {
-            public void run() {
-                updateQuestion(questionText);
-            }
-        });
-    }
-
-    /** Задать, сколько минут принесёт верный ответ (обновляет подпись на панели). */
-    public void setRewardMinutes(final int minutes) {
-        rewardMinutes = Math.max(1, minutes);
-        activity.runOnUiThread(new Runnable() {
-            public void run() {
-                updateRewardView();
-            }
-        });
-    }
-
-    private void updateRewardView() {
-        if (rewardView != null) {
-            rewardView.setText("+ " + rewardMinutes + " мин за верный ответ");
-        }
-    }
-
-    /** Параметры окна: полноэкранный оверлей поверх всего. */
+    /**
+     * Параметры окна: полноэкранный оверлей поверх всего.
+     *
+     * FLAG_NOT_FOCUSABLE (FR-OVR-02.3.1/02.3.2): окно НЕ принимает фокус ввода —
+     * клавиатура не вызывается, а касания уходят сразу в кнопки панели, минуя
+     * IME/фокусное окно. WindowManager подтверждает: у окна без фокуса нет
+     * долгого цикла диспетчеризации, характерного для «входящих» событий.
+     * FLAG_NOT_TOUCHABLE не ставим — панель должна перехватывать касания.
+     * FLAG_LAYOUT_NO_LIMITS убран: на ряде прошивок (в т.ч. MEmu) он вместе с
+     * MATCH_PARENT×MATCH_PARENT замедлял hit-testing полного экрана.
+     */
     private WindowManager.LayoutParams makeLayoutParams() {
         int type = Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -183,11 +196,7 @@ public class BlockerOverlay {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 type,
-                // Важно: БЕЗ FLAG_NOT_FOCUSABLE — окно должно получать
-                // фокус ввода, иначе в EditText невозможно ввести текст
-                // (клавиатура не откроется). FLAG_NOT_TOUCH_MODAL тоже не
-                // используем: панель перехватывает все касания.
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 PixelFormat.TRANSLUCENT);
@@ -195,75 +204,54 @@ public class BlockerOverlay {
         return lp;
     }
 
-    /** Построение UI панели (в стиле MainActivity: тёмный фон, оранжевый акцент). */
-    private void buildPanel(String questionText) {
-        panel = new LinearLayout(activity);
+    /** Построение UI панели (в стиле MainActivity: тёмный фон, оранжевый акцент).
+     * Текста вопроса, поля ввода, кнопок проверки и строки статуса — НЕТ:
+     * панель является заглушкой, всё решение примера происходит в MainActivity
+     * (FR-OVR-01.2.1–01.2.5). */
+    private void buildPanel() {
+        LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(COLOR_BG);
         panel.setPadding(32, 48, 32, 32);
 
-        TextView title = new TextView(activity);
-        title.setText("⏰ Пора пройти тест");
-        title.setTextSize(30);
+        // Заголовок: «Время вышло» — крупно и по центру.
+        TextView title = new TextView(context);
+        title.setText("⏰ Время вышло");
+        title.setTextSize(32);
         title.setTextColor(COLOR_ACCENT);
         title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 0, 0, 16);
         panel.addView(title);
 
-        TextView sub = new TextView(activity);
-        sub.setText("Разрешённое время использования телефона закончилось.\n"
-                + "Реши пример, чтобы получить доступ.");
-        sub.setTextSize(18);
+        // Поясняющий текст (без вопроса!): что нужно сделать.
+        TextView sub = new TextView(context);
+        sub.setText("Открой приложение и реши пример.");
+        sub.setTextSize(20);
         sub.setTextColor(COLOR_SUB);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, 16, 0, 24);
+        sub.setPadding(0, 16, 0, 32);
         panel.addView(sub);
 
-        questionView = new TextView(activity);
-        questionView.setTextSize(40);
-        questionView.setTextColor(COLOR_TEXT);
-        questionView.setGravity(Gravity.CENTER);
-        questionView.setPadding(0, 24, 0, 12);
-        panel.addView(questionView);
-
-        rewardView = new TextView(activity);
-        rewardView.setTextSize(20);
-        rewardView.setTextColor(COLOR_ACCENT);
-        rewardView.setGravity(Gravity.CENTER);
-        rewardView.setPadding(0, 0, 0, 24);
-        updateRewardView();
-        panel.addView(rewardView);
-
-        // Поле ввода ответа (как в обычном квизе: без TYPE_CLASS_NUMBER,
-        // иначе на некоторых устройствах/эмуляторах ввод не открывается)
-        input = new EditText(activity);
-        input.setHint("Введи ответ");
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(Color.WHITE);
-        input.setTextSize(28);
-        input.setGravity(Gravity.CENTER);
-        panel.addView(input);
-
-        submitBtn = new Button(activity);
-        submitBtn.setText("Проверить");
-        submitBtn.setTextSize(24);
-        submitBtn.setTextColor(Color.WHITE);
-        submitBtn.setBackgroundColor(COLOR_ACCENT);
-        submitBtn.setHeight(60);
-        submitBtn.setPadding(16, 12, 16, 12);
-        submitBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { submitAnswer(); }
+        // Главная кнопка «Открыть приложение».
+        // Сначала hide() — панель исчезает сразу, потом вызываем колбэк
+        // (FR-OVR-02.3.6/02.3.7). Без Thread / Handler.post / Thread.sleep.
+        Button openAppBtn = new Button(context);
+        openAppBtn.setText("Открыть приложение");
+        openAppBtn.setTextSize(26);
+        openAppBtn.setTextColor(Color.WHITE);
+        openAppBtn.setBackgroundColor(COLOR_ACCENT);
+        openAppBtn.setHeight(72);
+        openAppBtn.setPadding(16, 16, 16, 16);
+        openAppBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                hide();
+                if (callbacks != null) callbacks.onBlockerOpenApp();
+            }
         });
-        panel.addView(submitBtn);
+        panel.addView(openAppBtn);
 
-        status = new TextView(activity);
-        status.setText(" ");
-        status.setTextSize(18);
-        status.setTextColor(COLOR_SUB);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, 16, 0, 8);
-        panel.addView(status);
-
-        parentBtn = new Button(activity);
+        // Второстепенная кнопка «Родительский режим» — визуально внизу.
+        Button parentBtn = new Button(context);
         parentBtn.setText("Родительский режим");
         parentBtn.setTextSize(18);
         parentBtn.setTextColor(Color.WHITE);
@@ -277,69 +265,9 @@ public class BlockerOverlay {
         });
         panel.addView(parentBtn);
 
-        // Перехват «назад»: просто закрыть панель нельзя — вместо этого подсказка.
-        panel.setOnKeyListener(new View.OnKeyListener() {
-            public boolean onKey(View v, int keyCode, KeyEvent event) {
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_DOWN) {
-                    setStatus("Сначала реши пример — просто так уйти не получится ☺", COLOR_RED);
-                    return true;
-                }
-                return false;
-            }
-        });
-        panel.setFocusableInTouchMode(true);
-        panel.requestFocus();
-
-        updateQuestion(questionText);
-
-        // Просим фокус ввода и показываем клавиатуру — теперь окно не
-        // помечено FLAG_NOT_FOCUSABLE, поэтому ввод будет работать.
-        if (input != null) {
-            input.requestFocus();
-            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
-                    activity.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-            }
-        }
-    }
-
-    private void submitAnswer() {
-        if (input == null) return;
-        final String text = input.getText().toString().trim();
-        if (text.length() == 0) {
-            setStatus("Введи ответ в поле выше.", COLOR_RED);
-            return;
-        }
-        // Временно блокируем кнопку, чтобы не было двойных отправок
-        if (submitBtn != null) submitBtn.setEnabled(false);
-        if (callbacks != null) callbacks.onBlockerAnswer(text);
-    }
-
-    /** Показать результат проверки ответа (вызывается из MainActivity). */
-    public void showResult(final boolean correct, final String correctAnswer) {
-        activity.runOnUiThread(new Runnable() {
-            public void run() {
-                if (submitBtn != null) submitBtn.setEnabled(true);
-                if (correct) {
-                    setStatus("✅ Верно! Доступ продлён на " + rewardMinutes + " мин.", COLOR_GREEN);
-                } else {
-                    setStatus("❌ Неверно. Правильный ответ: " + correctAnswer, COLOR_RED);
-                }
-                if (input != null) input.setText("");
-            }
-        });
-    }
-
-    private void setStatus(final String text, final int color) {
-        activity.runOnUiThread(new Runnable() {
-            public void run() {
-                if (status != null) {
-                    status.setText(text);
-                    status.setTextColor(color);
-                }
-            }
-        });
+        this.panel = panel;
+        this.openAppBtn = openAppBtn;
+        this.parentBtn = parentBtn;
     }
 }
 

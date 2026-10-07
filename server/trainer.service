@@ -1,0 +1,15 @@
+[Unit]
+Description=Math trainer FastAPI server
+After=network.target
+
+[Service]
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/venv/bin/python run.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

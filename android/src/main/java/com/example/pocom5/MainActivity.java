@@ -2,10 +2,6 @@ package com.example.pocom5;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -50,6 +46,12 @@ public class MainActivity extends Activity {
     private static final int COLOR_TEXT = Color.rgb(240, 240, 240);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
 
+    // Флаг видимости Activity. MonitorService читает его, чтобы не показывать
+    // свой оверлей, когда MainActivity открыта и сама показывает панель.
+    // В фоне / после finish() / убийства процесса флаг = false — оверлей
+    // берёт на себя сервис.
+    public static volatile boolean isActivityVisible = false;
+
     private String androidId;
     private String fingerprint = "";
     private LinearLayout root;
@@ -72,17 +74,12 @@ public class MainActivity extends Activity {
     private Timer unlockTicker;            // обновление таймера доступа 1 раз/сек
     private boolean onUnlockedScreen = false;  // сейчас показан экран «Доступ разрешён»
 
-    // Треб.: раз в минуту проверяем, не закончилось ли время — и напоминаем поверх окон
-    private Timer minuteCheckTimer;        // тикер раз в минуту
-    private boolean reminderShown = false; // чтобы не спамить напоминанием
+    // Треб.: проверка «время закончилось» выполняется в MonitorService
+    // (foreground service), а не здесь — таймер в Activity умирал бы вместе с ней.
 
     // Полноэкранная «мешающая» панель-блокировщик (поверх всех окон)
     private BlockerOverlay blocker;
     private boolean blockerActive = false; // панель сейчас показана
-    // Вопрос, который реально видит пользователь на панели. Именно его
-    // отправляем на проверку — иначе ответ сверяется с другим вопросом и
-    // верный ответ считается неверным (панель не исчезает).
-    private volatile JSONObject blockerQuestion;
 
     // Добровольная тренировка, когда доступ уже есть: решаем примеры
     // заранее, чтобы накопить минуты на будущее (кнопка «Решать задачи»).
@@ -94,8 +91,6 @@ public class MainActivity extends Activity {
     private static final String KEY_QS_CACHE = "questions_cache";      // JSON-массив вопросов (с correct_answer)
     private static final String KEY_LAST_SYNC = "last_sync_ms";        // когда обновляли кэш
     private static final String KEY_PENDING = "pending_answers";       // JSON-массив неотправленных ответов
-    private static final String KEY_SHOWN_IDS = "shown_question_ids";  // вопрос → метка времени последнего показа (для 24ч правила офлайн)
-    private static final long H24_MS = 24L * 3600L * 1000L;
     private static final int SYNC_NEEDED_MIN = 10; // синхронизируем ответы реже, чтобы не грузить сервер
     private long lastSyncMs = 0;
 
@@ -114,8 +109,22 @@ public class MainActivity extends Activity {
         // Оверлей-блокировщик: показывается, когда время доступа истекло.
         // Колбэки обрабатываем на UI-потоке MainActivity.
         blocker = new BlockerOverlay(this, new BlockerOverlay.Callbacks() {
-            public void onBlockerAnswer(String text) {
-                handleBlockerAnswer(text);
+            public void onBlockerOpenApp() {
+                // Панель уже скрыта в BlockerOverlay (hide() вызывается первым
+                // действием в onClick). Здесь — только вывести Activity на
+                // передний план. Флаги FR-OVR-02.3.7: NEW_TASK обязателен для
+                // старта Activity из оверлея/сервиса, SINGLE_TOP + CLEAR_TOP —
+                // чтобы не плодить лишние экземпляры.
+                try {
+                    Intent i = new Intent(MainActivity.this, MainActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(i);
+                } catch (Exception e) {
+                    // Игнорируем: тренажёр может быть недоступен (например,
+                    // приложение закрывается) — панель просто останется.
+                }
             }
             public void onBlockerParentMode() {
                 if (ParentGuard.hasPassword(MainActivity.this)) {
@@ -307,6 +316,10 @@ public class MainActivity extends Activity {
                                 + "После этого приложение можно будет удалить обычным способом. Продолжить?",
                         new Runnable() {
                             public void run() {
+                                // Останавливаем фоновый монитор и сбрасываем состояние
+                                // доступа: защита снимается, блокировать больше нечего.
+                                MonitorService.stop(MainActivity.this);
+                                AccessState.clear(MainActivity.this);
                                 ParentGuard.unblockUninstall(MainActivity.this);
                                 ParentGuard.disableAdmin(MainActivity.this);
                                 ParentGuard.clear(MainActivity.this);
@@ -355,8 +368,12 @@ public class MainActivity extends Activity {
             // синхронизирован), оставляем то, что уже есть.
             if (until > unlockUntil) {
                 unlockUntil = until;
+                // Дублируем в AccessState — сервис читает состояние оттуда.
+                AccessState.setUnlockUntil(this, unlockUntil);
             }
             applyAccessScreen();
+            // Сервис-монитор работает в фоне независимо от Activity.
+            MonitorService.start(this);
         } catch (Exception e) {
             // Сервер мог быть недоступен только что (напр., ответ ушёл,
             // но следующий запрос не прошёл). Если локальное время доступа
@@ -373,7 +390,6 @@ public class MainActivity extends Activity {
     /** Единая точка показа экрана «Доступ разрешён»/«Заблокирован» после обновления времени. */
     private void applyAccessScreen() {
         startUnlockTicker();
-        startMinuteCheck();
         if (unlockUntil > System.currentTimeMillis()) {
             showUnlocked(unlockUntil);
         } else {
@@ -648,56 +664,11 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Проверка «время закончилось» раз в минуту (треб. 2)
+    // Проверка «время закончилось» — теперь живёт в MonitorService
+    // (foreground service), который работает независимо от Activity:
+    // приложение свёрнуто / закрыто / процесс убит / после перезагрузки.
+    // Здесь остаётся только показ панели, когда Activity сама активна.
     // ------------------------------------------------------------------
-
-    /** Запуск минутного тикера: если время доступа истекло — напоминаем поверх окон. */
-    private void startMinuteCheck() {
-        if (minuteCheckTimer != null) {
-            try { minuteCheckTimer.cancel(); } catch (Exception e) { }
-        }
-        reminderShown = false;
-        minuteCheckTimer = new Timer();
-        minuteCheckTimer.scheduleAtFixedRate(new TimerTask() {
-            public void run() {
-                long now = System.currentTimeMillis();
-                if (unlockUntil > 0 && now >= unlockUntil) {
-                    runOnUiThread(new Runnable() {
-                        public void run() { maybeShowReminder(); }
-                    });
-                } else {
-                    reminderShown = false; // время ещё есть — можно напоминать снова после истечения
-                }
-            }
-        }, 60 * 1000, 60 * 1000);
-    }
-
-    private void stopMinuteCheck() {
-        if (minuteCheckTimer != null) {
-            try { minuteCheckTimer.cancel(); } catch (Exception e) { }
-            minuteCheckTimer = null;
-        }
-    }
-
-    /** Показывает полноэкранную «мешающую» панель поверх других окон (не спамит). */
-    private void maybeShowReminder() {
-        if (reminderShown) return; // уже напомнили
-        if (onUnlockedScreen) return; // уже на экране блокировки/вопроса
-        reminderShown = true;
-
-        // Если приложение активно и есть право оверлея — показываем панель-блокировщик.
-        // Если активность ушла в фон или право не выдано — уведомление в статус-баре.
-        try {
-            if (BlockerOverlay.canDrawOverlays(this)) {
-                showBlockerPanel();
-            } else {
-                showReminderNotification();
-            }
-        } catch (Exception e) {
-            // Экран недоступен — уведомление в статус-баре
-            showReminderNotification();
-        }
-    }
 
     /** При возврате в приложение: если время истекло — снова показать панель. */
     private void maybeShowBlockerOnResume() {
@@ -726,236 +697,43 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Показать «мешающую» панель с вопросом (вопрос берём из кэша/сервера). */
+    /** Показать «мешающую» панель-заглушку (вопрос берём из кэша/сервера как подсказку). */
     private void showBlockerPanel() {
         if (blockerActive) return;
+        // Без зарегистрированного устройства показывать панель нечем:
+        // вопрос берётся только через fingerprint. Показываем уведомление.
         if (fingerprint.length() == 0) {
-            // Ещё нет отпечатка — просто показываем панель без вопроса.
-            blockerQuestion = null;
-            blocker.show(null);
-            blockerActive = true;
+            ReminderNotifier.show(this);
             return;
         }
-        // Подбираем вопрос: сначала из кэша (быстро), потом пробуем с сервера.
-        JSONObject q = pickOfflineQuestion();
+        // Подбираем вопрос: сначала офлайн-кэш (как в QuestionStore), потом
+        // первый вопрос кэша. Если вопроса нет — оверлей не показываем:
+        // требование «не показывать панель без вопросов» сохраняем (показываем
+        // системное уведомление) — это отдельное поведение, см. also MonitorService.
+        JSONObject q = QuestionStore.pickNext(this);
         if (q == null) {
-            q = loadFirstCacheQuestion();
+            try {
+                JSONArray cache = QuestionStore.loadCache(this);
+                if (cache.length() > 0) q = cache.optJSONObject(0);
+            } catch (Exception e) { }
         }
-        // Запоминаем ровно тот вопрос, который показан: его будем проверять.
-        blockerQuestion = q;
-        final String questionText = (q != null) ? q.optString("text", "") : "Реши пример, чтобы продолжить";
-        blocker.setRewardMinutes(q != null ? questionRewardMinutes(q) : 5);
+        if (q == null) {
+            // Вопросов нет — вместо оверлея системное уведомление.
+            ReminderNotifier.show(this);
+            return;
+        }
+        final String questionText = q.optString("text", "");
+        // Текст вопроса на панели НЕ отображается (FR-OVR-01.2.7): метод show
+        // сохраняет сигнатуру, но игнорирует переданный текст. Берём вопрос
+        // только чтобы соблюсти правило «не показывать оверлей без вопросов».
         blocker.show(questionText);
         blockerActive = true;
-
-        // Пробуем освежить вопрос с сервера в фоне (не критично, если не выйдет).
-        startBlockerQuestionFetch();
-    }
-
-    /** Первый вопрос из кэша (просто показать что-то осмысленное). */
-    private JSONObject loadFirstCacheQuestion() {
-        try {
-            JSONArray cache = loadQuestionCache();
-            if (cache.length() > 0) return cache.optJSONObject(0);
-        } catch (Exception e) { }
-        return null;
-    }
-
-    /** Фоновая подгрузка вопроса для панели с сервера. */
-    private void startBlockerQuestionFetch() {
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    JSONObject body = new JSONObject();
-                    body.put("fingerprint", fingerprint);
-                    JSONObject quiz = Server.post("/api/questions/start", body);
-                    JSONObject single = quiz.optJSONObject("question");
-                    if (single != null) {
-                        final String text = single.optString("text", "");
-                        // Обновляем и текст на панели, и сохраняем именно этот
-                        // вопрос для последующей проверки ответа.
-                        blockerQuestion = single;
-                        blocker.updateQuestionText(text);
-                        blocker.setRewardMinutes(questionRewardMinutes(single));
-                    }
-                } catch (Exception e) {
-                    // нет сети — оставляем вопрос из кэша
-                }
-            }
-        }).start();
     }
 
     /** Убрать панель и снять флаг. */
     private void hideBlockerPanel() {
         blocker.hide();
         blockerActive = false;
-    }
-
-    /** Обработка ответа из «мешающей» панели. */
-    private void handleBlockerAnswer(final String text) {
-        new Thread(new Runnable() {
-            public void run() {
-                submitBlockerAnswerThread(text);
-            }
-        }).start();
-    }
-
-    /** Проверка ответа из панели: онлайн через сервер или офлайн по кэшу. */
-    private void submitBlockerAnswerThread(final String text) {
-        // Проверяем ИМЕННО тот вопрос, который показан на панели. Раньше здесь
-        // заново вызывался pickOfflineQuestion(), из-за чего на проверку уходил
-        // другой случайный вопрос, и верный ответ считался неверным.
-        JSONObject shown = blockerQuestion;
-        if (shown == null) shown = pickOfflineQuestion();
-        if (shown == null) shown = loadFirstCacheQuestion();
-        try {
-            if (fingerprint.length() > 0 && shown != null) {
-                JSONObject body = new JSONObject();
-                body.put("fingerprint", fingerprint);
-                body.put("question_id", shown.optInt("question_id"));
-                String token = shown.optString("answer_token", "");
-                if (token.length() > 0) body.put("answer_token", token);
-                body.put("answer_text", text);
-                body.put("seconds", 0.0);
-                JSONObject res = Server.post("/api/questions/answer", body);
-                handleBlockerServerResult(res);
-                return;
-            }
-        } catch (Exception e) {
-            // Нет сети — переходим к офлайн-проверке ниже (по кэшу).
-        }
-        // Нет сети/вопросов — пробуем офлайн
-        try {
-            JSONObject q = shown;
-            if (q == null) q = pickOfflineQuestion();
-            if (q == null) q = loadFirstCacheQuestion();
-            if (q == null) {
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        blocker.showResult(false, "");
-                        toast("Пока нет вопросов. Подключись к серверу и попробуй ещё раз.");
-                    }
-                });
-                return;
-            }
-            JSONObject res = answerOffline(q, text, 0);
-            if (res != null) {
-                handleBlockerOfflineResult(res);
-            } else {
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        blocker.showResult(false, "");
-                        toast("Ошибка проверки ответа. Попробуй ещё раз.");
-                    }
-                });
-            }
-        } catch (Exception e) {
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    blocker.showResult(false, "");
-                    toast("Ошибка: " + e.getMessage());
-                }
-            });
-        }
-    }
-
-    /** Обработка ответа от сервера (для блокера). */
-    private void handleBlockerServerResult(final JSONObject res) {
-        final boolean correct = res.optBoolean("is_correct", false);
-        JSONObject ar = res.optJSONObject("answer_result");
-        long newUntil = 0;
-        if (ar != null) newUntil = ISO8601ToMillis(ar.optString("unlocked_until", ""));
-        int earned0 = 5;
-        if (ar != null && ar.has("added_minutes")) {
-            earned0 = Math.max(1, ar.optInt("added_minutes", 1));
-        } else if (blockerQuestion != null) {
-            earned0 = questionRewardMinutes(blockerQuestion);
-        }
-        final int earned = earned0;
-        if (newUntil <= 0 && correct) newUntil = System.currentTimeMillis() + earned * 60 * 1000L;
-
-        if (correct && newUntil > 0) {
-            unlockUntil = newUntil;
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    blocker.showResult(true, res.optString("correct_answer", ""));
-                    toast("Верно! Доступ продлён на " + earned + " минут.");
-                    hideBlockerPanel();
-                    // Немедленно показываем экран «Доступ разрешён» (таймер пошёл),
-                    // а фоном синхронизируем состояние с сервером.
-                    applyAccessScreen();
-                    new Thread(new Runnable() {
-                        public void run() { refreshState(); }
-                    }).start();
-                }
-            });
-        } else {
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    blocker.showResult(false, res.optString("correct_answer", ""));
-                    toast("Неверно. Попробуй ещё раз.");
-                }
-            });
-        }
-    }
-
-    /** Обработка офлайн-ответа для блокера. */
-    private void handleBlockerOfflineResult(final JSONObject res) {
-        final boolean correct = res.optBoolean("is_correct", false);
-        final String ca = res.optString("correct_answer", "");
-        final int earned = correct ? Math.max(1, res.optJSONObject("answer_result") != null
-                ? res.optJSONObject("answer_result").optInt("added_minutes", 5) : 5) : 0;
-        runOnUiThread(new Runnable() {
-            public void run() {
-                if (correct) {
-                    long newUntil = LocalUnlock.get(MainActivity.this);
-                    if (newUntil > 0) unlockUntil = newUntil;
-                    blocker.showResult(true, ca);
-                    toast("Верно! Доступ продлён на " + earned + " минут (офлайн).");
-                    hideBlockerPanel();
-                    // Немедленно показываем экран «Доступ разрешён», чтобы таймер
-                    // пошёл даже без сети, а фоном пробуем синхронизировать.
-                    applyAccessScreen();
-                    new Thread(new Runnable() {
-                        public void run() { refreshState(); }
-                    }).start();
-                } else {
-                    blocker.showResult(false, ca);
-                    toast("Неверно. Попробуй ещё раз.");
-                }
-            }
-        });
-    }
-
-    /** Уведомление в статус-баре, чтобы напоминание видели даже поверх других приложений. */
-    private void showReminderNotification() {
-        try {
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            String channelId = "trainer_reminders";
-            if (Build.VERSION.SDK_INT >= 26) {
-                NotificationChannel ch = new NotificationChannel(
-                        channelId, "Напоминания о тесте", NotificationManager.IMPORTANCE_HIGH);
-                nm.createNotificationChannel(ch);
-            }
-            Intent intent = new Intent(this, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent pi = PendingIntent.getActivity(
-                    this, 0, intent,
-                    Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                                                : PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder b = Build.VERSION.SDK_INT >= 26
-                    ? new Notification.Builder(this, channelId)
-                    : new Notification.Builder(this);
-            b.setSmallIcon(android.R.drawable.ic_popup_reminder)
-                    .setContentTitle("Пора пройти тест")
-                    .setContentText("Разрешённое время использования телефона закончилось. Реши примеры!")
-                    .setContentIntent(pi)
-                    .setAutoCancel(true)
-                    .setPriority(Notification.PRIORITY_HIGH);
-            nm.notify(1001, b.build());
-        } catch (Exception e) {
-            // Игнорируем: если уведомления не работают, ничего страшного
-        }
     }
 
     /** Отправка ответа ученика на сервер (введён вручную); при отсутствии сети — офлайн. */
@@ -1022,7 +800,8 @@ public class MainActivity extends Activity {
         if (newUntil <= 0 && correct) newUntil = System.currentTimeMillis() + earnedMinutes * 60 * 1000L;
         if (newUntil > 0) {
             unlockUntil = newUntil;
-            LocalUnlock.set(MainActivity.this, 0);
+            AccessState.setUnlockUntil(this, newUntil);
+            if (LocalUnlock.get(MainActivity.this) > 0) LocalUnlock.set(MainActivity.this, 0);
             // Немедленно обновляем таймер доступа на экране, иначе будет
             // казаться, что минуты не прибавились.
             startUnlockTicker();
@@ -1108,11 +887,8 @@ public class MainActivity extends Activity {
 
     /** Загрузка офлайн-кэша вопросов (JSON-массив с correct_answer). */
     private JSONArray loadQuestionCache() {
-        try {
-            String s = offlinePrefs().getString(KEY_QS_CACHE, "");
-            if (s.length() > 0) return new JSONArray(s);
-        } catch (Exception e) { }
-        return new JSONArray();
+        // Общий хелпер в QuestionStore (используется и MonitorService).
+        return QuestionStore.loadCache(this);
     }
 
     /** Обновление кэша вопросов с сервера (вызывается при появлении сети). */
@@ -1139,11 +915,8 @@ public class MainActivity extends Activity {
 
     /** Сколько минут доступа принесёт верный ответ на этот вопрос (офлайн-кэш/сервер). */
     private int questionRewardMinutes(JSONObject q) {
-        if (q == null) return 0;
-        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
-        // Старый кэш без поля «minutes» — награда равна весу вопроса (до 1).
-        int w = (int) Math.round(q.optDouble("weight", 5.0));
-        return Math.max(1, w);
+        // Общий хелпер в QuestionStore.
+        return QuestionStore.rewardMinutes(q);
     }
 
     /** Нормализация ответа как на сервере: ' 7 '→'7', '07'→'7', '7.0'→'7'. */
@@ -1163,80 +936,9 @@ public class MainActivity extends Activity {
 
     /** Выбор следующего вопроса из кэша по весам (как random.choices) с правилом 24ч. */
     private JSONObject pickOfflineQuestion() {
-        try {
-            JSONArray cache = loadQuestionCache();
-            if (cache.length() == 0) return null;
-
-            // метки показов для 24-часового правила
-            java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
-            try {
-                String s = offlinePrefs().getString(KEY_SHOWN_IDS, "{}");
-                JSONObject o = new JSONObject(s);
-                java.util.Iterator<String> it = o.keys();
-                while (it.hasNext()) {
-                    String k = it.next();
-                    shown.put(k, o.optLong(k, 0));
-                }
-            } catch (Exception e) { }
-
-            long now = System.currentTimeMillis();
-            // Кандидаты: те, что не показывались за 24 часа
-            JSONArray candidates = new JSONArray();
-            double totalWeight = 0;
-            for (int i = 0; i < cache.length(); i++) {
-                JSONObject q = cache.optJSONObject(i);
-                String qid = String.valueOf(q.optInt("question_id"));
-                Long last = shown.get(qid);
-                if (last == null || (now - last) >= H24_MS) {
-                    candidates.put(q);
-                    totalWeight += Math.max(q.optDouble("weight", 1.0), 0.001);
-                }
-            }
-            if (candidates.length() == 0) {
-                // Все показаны за 24 часа — берём самый старый показ
-                String oldestId = null;
-                long oldest = Long.MAX_VALUE;
-                for (java.util.Map.Entry<String, Long> e : shown.entrySet()) {
-                    if (e.getValue() < oldest) { oldest = e.getValue(); oldestId = e.getKey(); }
-                }
-                if (oldestId != null) {
-                    for (int i = 0; i < cache.length(); i++) {
-                        JSONObject q = cache.optJSONObject(i);
-                        if (String.valueOf(q.optInt("question_id")).equals(oldestId)) {
-                            markQuestionShown(q.optInt("question_id"));
-                            return q;
-                        }
-                    }
-                }
-                return null;
-            }
-
-            // random.choices по весам
-            double r = Math.random() * totalWeight;
-            double acc = 0;
-            for (int i = 0; i < candidates.length(); i++) {
-                JSONObject q = candidates.optJSONObject(i);
-                acc += Math.max(q.optDouble("weight", 1.0), 0.001);
-                if (r <= acc) {
-                    markQuestionShown(q.optInt("question_id"));
-                    return q;
-                }
-            }
-            JSONObject last = candidates.optJSONObject(candidates.length() - 1);
-            markQuestionShown(last.optInt("question_id"));
-            return last;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** Помечает вопрос как показанный сейчас (для 24-часового правила офлайн). */
-    private void markQuestionShown(int questionId) {
-        try {
-            JSONObject o = new JSONObject(offlinePrefs().getString(KEY_SHOWN_IDS, "{}"));
-            o.put(String.valueOf(questionId), System.currentTimeMillis());
-            offlinePrefs().edit().putString(KEY_SHOWN_IDS, o.toString()).commit();
-        } catch (Exception e) { }
+        // Общая логика вынесена в QuestionStore: она используется и
+        // MainActivity, и MonitorService.
+        return QuestionStore.pickNext(this);
     }
 
     /** Офлайн-ответ: проверяем по кэшу, кладём в очередь, продлеваем локально на вес-минуты при верном ответе. */
@@ -1264,10 +966,23 @@ public class MainActivity extends Activity {
             ans.put("question_id", qid);
             enqueuePendingAnswer(ans);
 
-            // При верном ответе локально продлеваем доступ на минуты вопроса
+            // При верном ответе локально продлеваем доступ на минуты вопроса.
+            // Продлеваем ОТ текущего конца (unlockUntil / LocalUnlock / now),
+            // а не от «сейчас» — иначе ответы подряд затирают друг друга:
+            // за 5 верных ответов начислялось бы 5 минут вместо 25.
             int minutes = questionRewardMinutes(found);
             if (correct) {
-                LocalUnlock.set(MainActivity.this, System.currentTimeMillis() + minutes * 60L * 1000L);
+                long now = System.currentTimeMillis();
+                long base = Math.max(unlockUntil, Math.max(LocalUnlock.get(MainActivity.this), now));
+                long extended = base + minutes * 60L * 1000L;
+                LocalUnlock.set(MainActivity.this, extended);
+                if (extended > AccessState.getUnlockUntil(MainActivity.this)) {
+                    AccessState.setUnlockUntil(MainActivity.this, extended);
+                }
+                if (extended > unlockUntil) {
+                    unlockUntil = extended;
+                    startUnlockTicker();
+                }
             }
 
             JSONObject result = new JSONObject();
@@ -1315,22 +1030,36 @@ public class MainActivity extends Activity {
             long newUntil = ISO8601ToMillis(res.optString("unlocked_until", ""));
             if (newUntil > 0) {
                 unlockUntil = newUntil;
+                // Сервер уже учёл все синхронизированные ответы — локальная
+                // «продлёнка» больше не нужна (если она не длиннее серверной).
+                long local = LocalUnlock.get(MainActivity.this);
+                if (newUntil >= local) LocalUnlock.set(MainActivity.this, 0);
                 startUnlockTicker();
             }
 
-            // Очищаем успешно принятые
-            JSONArray remaining = new JSONArray();
+            // Очередь чистим от ВСЕХ ответов, о которых сервер дал ответ.
+            // Статус "applied" — ответ принят и применён, можно удалять.
+            // Статус "skipped" — ответ уже обработан ранее (повтор), либо вопрос
+            // удалён/отвечен недавно: это конечное состояние, держать его в
+            // очереди нельзя — иначе тот же ответ будет улетать на сервер при
+            // каждой синхронизации вечно (и через 7 дней снова применится,
+            // дав двойную награду).
+            java.util.Set<String> done = new java.util.HashSet<String>();
             JSONArray results = res.optJSONArray("results");
-            java.util.Set<String> applied = new java.util.HashSet<String>();
             if (results != null) {
                 for (int i = 0; i < results.length(); i++) {
                     JSONObject r = results.optJSONObject(i);
-                    if ("applied".equals(r.optString("status"))) applied.add(r.optString("answer_token"));
+                    String token = r.optString("answer_token", "");
+                    String status = r.optString("status", "");
+                    if ("applied".equals(status) || "skipped".equals(status)) {
+                        if (token.length() > 0) done.add(token);
+                    }
                 }
             }
+            JSONArray remaining = new JSONArray();
             for (int i = 0; i < pending.length(); i++) {
                 JSONObject p = pending.optJSONObject(i);
-                if (!applied.contains(p.optString("answer_token"))) remaining.put(p);
+                if (!done.contains(p.optString("answer_token"))) remaining.put(p);
             }
             offlinePrefs().edit().putString(KEY_PENDING, remaining.toString()).commit();
         } catch (Exception e) {
@@ -1409,8 +1138,8 @@ public class MainActivity extends Activity {
     /** Экран «Доступ разрешён» с обратным отсчётом до блокировки. */
     private void showUnlocked(long untilMillis) {
         unlockUntil = untilMillis;
+        AccessState.setUnlockUntil(this, unlockUntil);
         startUnlockTicker();
-        startMinuteCheck();
         runOnUiThread(new Runnable() {
             public void run() {
                 root.removeAllViews();
@@ -1576,24 +1305,30 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        isActivityVisible = false;
         stopUnlockTicker();
-        stopMinuteCheck();
+        // Свой оверлей убираем (Activity умирает), но MonitorService — НЕ
+        // останавливаем: он продолжит блокировать телефон в фоне.
         if (blocker != null) hideBlockerPanel();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        // Минутная проверка НЕ останавливается: когда приложение свёрнуто,
-        // напоминание показывается системным уведомлением поверх других окон.
+        // Activity уходит в фон — оверлей и проверку времени берёт MonitorService.
+        isActivityVisible = false;
+        stopUnlockTicker();
+        if (blocker != null) hideBlockerPanel();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        isActivityVisible = true;
+        // Фоновый монитор должен работать всегда, пока защита активна.
+        MonitorService.start(this);
         if (fingerprint.length() > 0) {
             startUnlockTicker();
-            startMinuteCheck();
         }
         // Если за время фона доступ закончился — снова показываем оверлей.
         maybeShowBlockerOnResume();

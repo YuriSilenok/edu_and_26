@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Метаданные виджета «Обратный отсчёт до блокировки».
+  updatePeriodMillis="0" — обновление не системное: виджет перерисовывает
+  MonitorService раз в секунду (widgetTickTask) и по событию изменения
+  unlock_until_ms (prefsListener).
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/countdown_widget"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

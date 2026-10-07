@@ -28,6 +28,10 @@ python -m pip install -r requirements.txt
 python run.py          # http://0.0.0.0:4499
 ```
 
+Для Ubuntu/Debian есть готовый скрипт `server/install_ubuntu.sh`
+(создаёт venv, ставит зависимости и опционально настраивает systemd-службу
+`trainer.service` с автозапуском и открытым портом `4499/tcp` в ufw).
+
 Публичный доступ: `http://силенок.рф:4499` (админ-панель — `/admin`).
 В коде Android используется punycode-запись домена
 (`http://xn--e1afhclgq.xn--p1ai:4499`) — HttpURLConnection не умеет сам
