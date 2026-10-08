@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private TextView tvQuestion;
     private TextView tvReward;
     private TextView tvStatus;
+    private TextView tvNextHint;   // «⏱ Следующий вопрос через N с» — при неверном ответе
     private LinearLayout answersPanel;
 
     private EditText answerInput;
@@ -72,6 +73,10 @@ public class MainActivity extends Activity {
     private Handler unlockTickerHandler;
     private Runnable unlockTickerTask;
     private boolean onUnlockedScreen = false;
+
+    // Обратный отсчёт до следующего вопроса (после неверного ответа)
+    private Handler countdownHandler;
+    private Runnable countdownTask;
 
     private BlockerOverlay blocker;
     private boolean blockerActive = false;
@@ -664,6 +669,9 @@ public class MainActivity extends Activity {
     private void renderQuestion() {
         permissionsScreenShowing = false;
         errorScreenShowing = false;
+        // Останавливаем предыдущий отсчёт, если он ещё шёл.
+        stopNextQuestionCountdown();
+
         JSONObject q = questions.optJSONObject(curIndex);
         if (q == null) { showError("Ошибка: вопрос не найден"); return; }
 
@@ -715,6 +723,12 @@ public class MainActivity extends Activity {
 
             tvStatus = makeText(" ", 18, COLOR_SUB, false);
 
+            // Отдельная строка под статусом — для обратного отсчёта
+            // до следующего вопроса. Скрыта, пока не понадобится.
+            tvNextHint = makeText("", 18, COLOR_ACCENT, true);
+            tvNextHint.setGravity(android.view.Gravity.CENTER);
+            tvNextHint.setVisibility(View.GONE);
+
             root.addView(tvUnlock);
             root.addView(makeSpace(8));
             root.addView(tvQuestion);
@@ -724,6 +738,8 @@ public class MainActivity extends Activity {
             root.addView(answersPanel);
             root.addView(makeSpace(12));
             root.addView(tvStatus);
+            root.addView(makeSpace(4));
+            root.addView(tvNextHint);
             quizPanelBuilt = true;
         } else {
             root.removeAllViews();
@@ -736,6 +752,8 @@ public class MainActivity extends Activity {
             root.addView(answersPanel);
             root.addView(makeSpace(12));
             root.addView(tvStatus);
+            root.addView(makeSpace(4));
+            root.addView(tvNextHint);
         }
 
         int minutes = questionRewardMinutes(q);
@@ -746,6 +764,10 @@ public class MainActivity extends Activity {
         if (tvStatus != null) {
             tvStatus.setText("");
             tvStatus.setTextColor(COLOR_SUB);
+        }
+        if (tvNextHint != null) {
+            tvNextHint.setText("");
+            tvNextHint.setVisibility(View.GONE);
         }
         if (btnBonusDone.getParent() == null && bonusQuiz) {
             answersPanel.addView(makeSpace(8));
@@ -769,6 +791,68 @@ public class MainActivity extends Activity {
             }
         });
     }
+
+    // ------------------------------------------------------------------
+    // Обратный отсчёт до следующего вопроса (после неверного ответа)
+    // ------------------------------------------------------------------
+
+    /**
+     * Запустить UI-тикер: под правильным ответом показываем «⏱ Следующий
+     * вопрос через N с». Работает параллельно с фоновым Thread.sleep в
+     * handleAnswer и завершается ровно тогда же — по истечении totalMs.
+     */
+    private void startNextQuestionCountdown(final long totalMs) {
+        final long startMs = System.currentTimeMillis();
+
+        // Первый кадр — сразу, синхронно с показом правильного ответа.
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (tvNextHint == null) return;
+                long left = totalMs;
+                long s = Math.max(1, (left + 999) / 1000);
+                tvNextHint.setText("⏱ Следующий вопрос через " + s + " с");
+                tvNextHint.setTextColor(COLOR_ACCENT);
+                tvNextHint.setVisibility(View.VISIBLE);
+            }
+        });
+
+        countdownHandler = new Handler(Looper.getMainLooper());
+        countdownTask = new Runnable() {
+            @Override
+            public void run() {
+                long elapsed = System.currentTimeMillis() - startMs;
+                long left = totalMs - elapsed;
+                if (left <= 0) {
+                    if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
+                    return;
+                }
+                if (tvNextHint != null) {
+                    long s = Math.max(1, (left + 999) / 1000);
+                    tvNextHint.setText("⏱ Следующий вопрос через " + s + " с");
+                }
+                if (countdownHandler != null) {
+                    try { countdownHandler.postDelayed(countdownTask, 200); } catch (Exception e) { }
+                }
+            }
+        };
+        try { countdownHandler.post(countdownTask); } catch (Exception e) { }
+    }
+
+    /** Остановить тикер и спрятать строку отсчёта. */
+    private void stopNextQuestionCountdown() {
+        if (countdownHandler != null) {
+            try { countdownHandler.removeCallbacksAndMessages(null); } catch (Exception e) { }
+        }
+        countdownTask = null;
+        if (tvNextHint != null) {
+            tvNextHint.setText("");
+            tvNextHint.setVisibility(View.GONE);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Таймер доступа к телефону (unlocked_until) — виден на всех экранах
+    // ------------------------------------------------------------------
 
     private void startUnlockTicker() {
         if (unlockTickerHandler != null && unlockTickerTask != null) return;
@@ -933,11 +1017,24 @@ public class MainActivity extends Activity {
             });
         }
 
+        // Пауза до следующего вопроса:
+        //   верный  → фиксированные 1 с;
+        //   неверный → минуты доступа / 10, но не меньше 5 с.
+        long msPause = 1000;
+        if (!correct) {
+            long timerMinutes = Math.max(0, (unlockUntil - System.currentTimeMillis()) / 60000);
+            msPause = Math.max(5000, timerMinutes / 10 * 1000L);
+        }
+        final long fMsPause = msPause;
+
+        // 1. Показываем результат ответа.
         runOnUiThread(new Runnable() {
             public void run() {
                 if (correct) {
                     tvStatus.setTextColor(COLOR_GREEN);
                     tvStatus.setText("✅ Верно! +" + earnedMinutes + " минут");
+                    // При верном ответе отсчёт не нужен — прячем.
+                    if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
                 } else {
                     tvStatus.setTextColor(COLOR_RED);
                     tvStatus.setText("❌ Неверно. Правильный ответ: " + correctAnswer);
@@ -946,15 +1043,28 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Пауза: верный ответ — 1 секунда; неверный — сколько минут на таймере / 10,
-        // но не меньше 5 секунд (чтобы успеть прочитать правильный ответ).
-        long msPause = 1000;
+        // 2. При неверном ответе — под правильным ответом запускаем
+        //    обратный отсчёт до следующего вопроса.
         if (!correct) {
-            long timerMinutes = Math.max(0, (unlockUntil - System.currentTimeMillis()) / 60000);
-            msPause = Math.max(5000, timerMinutes / 10 * 1000L);
+            startNextQuestionCountdown(fMsPause);
         }
-        try { Thread.sleep(msPause); } catch (Exception e) { }
 
+        // 3. Ждём в фоне, чтобы дать пользователю прочитать ответ.
+        try { Thread.sleep(fMsPause); } catch (Exception e) { }
+
+        // 4. Гарантированно прячем отсчёт перед переходом (даже если
+        //    тикер по какой-то причине не успел это сделать сам).
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (tvNextHint != null) {
+                    tvNextHint.setText("");
+                    tvNextHint.setVisibility(View.GONE);
+                }
+            }
+        });
+        stopNextQuestionCountdown();
+
+        // 5. Переходим к следующему вопросу.
         final JSONObject fNext = next;
         runOnUiThread(new Runnable() {
             public void run() {
@@ -982,6 +1092,7 @@ public class MainActivity extends Activity {
     private void finishBonusQuiz() {
         bonusQuiz = false;
         answering = false;
+        stopNextQuestionCountdown();
         applyAccessScreen();
     }
 
@@ -1262,12 +1373,16 @@ public class MainActivity extends Activity {
         super.onDestroy();
         isActivityVisible = false;
         stopUnlockTicker();
+        stopNextQuestionCountdown();
         if (blocker != null) hideBlockerPanel();
         unlockTickerHandler = null;
         unlockTickerTask = null;
+        countdownHandler = null;
+        countdownTask = null;
         tvQuestion = null;
         tvReward = null;
         tvStatus = null;
+        tvNextHint = null;
         tvUnlock = null;
         answerInput = null;
         answersPanel = null;
@@ -1295,6 +1410,8 @@ public class MainActivity extends Activity {
         super.onPause();
         isActivityVisible = false;
         stopUnlockTicker();
+        // Останавливаем отсчёт до следующего вопроса, если он шёл.
+        stopNextQuestionCountdown();
         if (blocker != null) hideBlockerPanel();
     }
 
