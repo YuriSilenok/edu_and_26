@@ -35,6 +35,14 @@ public class MainActivity extends Activity {
     private static final int COLOR_TEXT = Color.rgb(240, 240, 240);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
 
+    /**
+     * «Окно тишины»: до этого момента MonitorService и сама MainActivity
+     * не показывают оверлей. Выставляется при нажатии на оверлее
+     * «Решать задачи» или «Родительский режим» — чтобы оверлей не
+     * возвращался, пока Activity открывается и запускает квиз.
+     */
+    public static volatile long quietUntil = 0;
+
     public static volatile boolean isActivityVisible = false;
 
     private String androidId;
@@ -235,6 +243,9 @@ public class MainActivity extends Activity {
         blocker = new BlockerOverlay(this, new BlockerOverlay.Callbacks() {
             public void onBlockerOpenApp() {
                 try {
+                    // «Окно тишины»: не даём оверлею вернуться, пока
+                    // MainActivity открывается и запускает квиз.
+                    quietUntil = System.currentTimeMillis() + 5000;
                     Intent i = new Intent(MainActivity.this, MainActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                             | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -245,6 +256,9 @@ public class MainActivity extends Activity {
             }
 
             public void onBlockerParentMode() {
+                // То же самое для «Родительского режима»: пока идёт
+                // диалог ввода пароля, оверлей не должен возвращаться.
+                quietUntil = System.currentTimeMillis() + 5000;
                 if (ParentGuard.hasPassword(MainActivity.this)) {
                     askPassword("Введите пароль родителя", new Runnable() {
                         public void run() { showParentalPanel(); }
@@ -804,6 +818,13 @@ public class MainActivity extends Activity {
     }
 
     private void maybeShowBlockerOnResume() {
+        // Если пришли из оверлея «Решать задачи» — квиз стартанёт сам,
+        // оверлей возвращать не нужно.
+        if (pendingQuizStart) return;
+        // «Окно тишины»: пользователь только что нажал кнопку на оверлее,
+        // MainActivity ещё догружается — не показываем оверлей.
+        if (System.currentTimeMillis() < quietUntil) return;
+
         long now = System.currentTimeMillis();
         if (unlockUntil > 0 && now >= unlockUntil && !onUnlockedScreen && !blockerActive) {
             if (BlockerOverlay.canDrawOverlays(this)) showBlockerPanel();
@@ -1282,12 +1303,12 @@ public class MainActivity extends Activity {
         super.onResume();
         isActivityVisible = true;
         MonitorService.start(this);
-
-        if (permissionsScreenShowing) {
-            showPermissionsScreen();
-        }
-
+        if (permissionsScreenShowing) showPermissionsScreen();
         if (fingerprint.length() > 0) startUnlockTicker();
-        maybeShowBlockerOnResume();
+        // Если пришли из оверлея «Решать задачи» — оверлей не возвращаем:
+        // квиз стартанёт из maybeAutoStartQuiz() после initFromServer().
+        if (!pendingQuizStart) {
+            maybeShowBlockerOnResume();
+        }
     }
 }

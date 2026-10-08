@@ -23,6 +23,11 @@ import android.os.PowerManager;
  * НЕЗАВИСИМО от того, открыта ли MainActivity:
  *  - приложение свернуто / закрыто / процесс убит системой / после перезагрузки —
  *    сервис продолжает работать и блокирует телефон, когда время вышло.
+ *
+ * «Окно тишины» (MainActivity.quietUntil) — общий статический флаг, который
+ * ставится, когда пользователь нажал на оверлее «Решать задачи» или
+ * «Родительский режим». Пока это окно активно, checkOnce() не показывает
+ * оверлей, чтобы он не возвращался поверх запускающейся Activity.
  */
 public class MonitorService extends Service {
 
@@ -86,6 +91,9 @@ public class MonitorService extends Service {
             @Override
             public void onBlockerOpenApp() {
                 try {
+                    // «Окно тишины» — чтобы оверлей не вернулся, пока
+                    // MainActivity открывается и запускает квиз.
+                    MainActivity.quietUntil = System.currentTimeMillis() + 5000;
                     Intent open = new Intent(MonitorService.this, MainActivity.class);
                     open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                             | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -98,6 +106,9 @@ public class MonitorService extends Service {
             @Override
             public void onBlockerParentMode() {
                 try {
+                    // То же самое для «Родительского режима»: пока открывается
+                    // диалог ввода пароля, оверлей не должен возвращаться.
+                    MainActivity.quietUntil = System.currentTimeMillis() + 5000;
                     Intent open = new Intent(MonitorService.this, MainActivity.class);
                     open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(open);
@@ -279,18 +290,28 @@ public class MonitorService extends Service {
     /** Одна проверка состояния доступа. */
     private void checkOnce() {
         try {
-            long until = AccessState.getUnlockUntil(this);
-            long now = System.currentTimeMillis();
+            // «Окно тишины»: пользователь только что нажал на оверлее
+            // «Решать задачи» или «Родительский режим» — не показываем
+            // оверлей, пока MainActivity открывается.
+            if (System.currentTimeMillis() < MainActivity.quietUntil) {
+                try { overlay.hide(); } catch (Exception e) { }
+                return;
+            }
+
+            // MainActivity открыта и сама управляет показом оверлея.
+            if (MainActivity.isActivityVisible) {
+                try { overlay.hide(); } catch (Exception e) { }
+                return;
+            }
 
             // Принудительно перерисовываем виджет: гарантирует, что «00:00»
             // появится сразу после истечения таймера, даже если секундный
             // тик в этот момент спал (экран был выключен).
             try { CountdownWidgetProvider.updateAll(this); } catch (Exception e) { }
 
-            if (MainActivity.isActivityVisible) {
-                try { overlay.hide(); } catch (Exception e) { }
-                return;
-            }
+            long until = AccessState.getUnlockUntil(this);
+            long now = System.currentTimeMillis();
+
             if (until > 0 && now >= until) {
                 if (!QuestionStore.hasQuestions(this)) {
                     ReminderNotifier.show(this);
