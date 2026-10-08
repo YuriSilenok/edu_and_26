@@ -1036,10 +1036,20 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 2. Пауза, чтобы ученик увидел результат ответа: верный ответ
-        //    (или подсказка при ошибке) показывается 5 секунд, затем поле
-        //    ввода очищается и появляется следующий вопрос.
-        try { Thread.sleep(5000); } catch (Exception e) { }
+        // 2. Пауза, чтобы ученик увидел результат ответа.
+        //    При неверном ответе правильный ответ показывается столько секунд,
+        //    сколько сейчас минут на таймере доступа, делённых на 10
+        //    (но не менее 5 секунд). При верном — фиксированные 5 секунд.
+        long msPause = 5000;
+        if (!correct) {
+            long timerMinutes = Math.max(0, (unlockUntil - System.currentTimeMillis()) / 60000);
+            msPause = Math.max(5000, timerMinutes / 10 * 1000L);
+        }
+        final long fMsPause = msPause;
+        try {
+            final long sleepMs = fMsPause;
+            Thread.sleep(sleepMs);
+        } catch (Exception e) { }
 
         // 3. Переходим к следующему вопросу (сервер возвращает его в next_question)
         final JSONObject fNext = next;
