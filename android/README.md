@@ -62,7 +62,48 @@ cd android
 ./gradlew clean assembleDebug
 ```
 
-APK: `build/outputs/apk/debug/pocom5-hello-world-debug.apk`.
+**Версия** берётся из git: тег `v1.2.3` → `1.2.3`; без тега —
+`0.<число коммитов>.0+<sha>`. Принудительно:
+
+```bash
+./gradlew assembleDebug -Pversion.override=1.2.3
+```
+
+**Имя APK** по умолчанию `pocom5-hello-world-debug.apk`
+(`android/build/outputs/apk/debug/`). Чтобы включить версию в имя:
+
+```bash
+./gradlew assembleDebug -Pset.apk.names=true
+# → pocom5-hello-world-1.2.3-debug.apk (или pocom5-hello-world-0.42.0-debug.apk)
+```
+
+**Печать версии** без сборки:
+
+```bash
+./gradlew -q printVersion
+```
+
+### Windows (build.bat)
+
+Из корня проекта: `build.bat` собирает `assembleDebug`. Ключевые флаги:
+
+| Флаг | Действие |
+|---|---|
+| `--clean` | Полная пересборка (`clean assembleDebug`) |
+| `--set-apk-names` | Версия в имени APK |
+| `--version 1.2.3` | Принудительная версия |
+| `-- <args>` | Доп. аргументы Gradle |
+
+Пример: `build.bat --clean --set-apk-names --version 0.1.0`.
+
+## Публикация релизов (GitHub Actions)
+
+Воркфлоу `.github/workflows/release.yml` (в корне репозитория):
+
+- **Пуш тега** `vX.Y.Z` — автоматический стабильный релиз.
+- **workflow_dispatch** — ручная сборка с указанием версии и пометкой prerelease.
+
+Release создаётся с APK вида `pocom5-hello-world-<версия>-debug.apk`.
 
 ## Установка на POCO M5
 

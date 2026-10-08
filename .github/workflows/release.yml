@@ -1,0 +1,133 @@
+name: Сборка и публикация релизов
+
+on:
+  # Стабильный релиз: пуш git-тега вида v1.2.3
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  # Ручной запуск из вкладки Actions: «development»-сборка (prerelease)
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия для ручного релиза (по умолчанию — автоматически из числа коммитов)'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: 'Пометить release как prerelease'
+        required: false
+        default: false
+        type: boolean
+
+# GITHUB_TOKEN с правами на создание релизов
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Сборка APK
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_tag: ${{ steps.ref-kind.outputs.is_tag }}
+    env:
+      GRADLE_OPTS: ''
+    steps:
+      - name: Проверка исходников
+        uses: actions/checkout@v4
+
+      - name: Установка JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Установка Android SDK (API 34)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          google-persistent: 'false'
+
+      # ── Определение версии ────────────────────────────────────────────────────
+      - name: Тип рефа (тег или нет)
+        id: ref-kind
+        run: |
+          IS_TAG=false
+          if [ "${{ github.event_name }}" = "push" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            IS_TAG=true
+          fi
+          echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Версия из тега
+        id: version-tag
+        if: steps.ref-kind.outputs.is_tag == 'true'
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Версия из workflow_dispatch
+        id: version-dispatch
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        run: echo "VERSION=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+
+      # Коммиты по всей истории (аналог local versioning)
+      - name: Версия dev (число коммитов)
+        id: version-dev
+        if: steps.version-tag.outputs.VERSION == '' && steps.version-dispatch.outputs.VERSION == ''
+        run: echo "VERSION=0.$(git rev-list --count HEAD).0" >> "$GITHUB_OUTPUT"
+
+      - name: Итоговая версия
+        id: version
+        run: |
+          VERSION="${{ steps.version-tag.outputs.VERSION }}${{ steps.version-dispatch.outputs.VERSION }}${{ steps.version-dev.outputs.VERSION }}"
+          GIT_SHA="${GITHUB_SHA::0:9}"
+          # локально (без тега) — metadata +sha; в теге — без
+          if [ -n "${{ steps.version-tag.outputs.VERSION }}" ]; then
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${VERSION}+${GIT_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ── Сборка ────────────────────────────────────────────────────────────────
+      - name: Сборка APK
+        run: |
+          cd android
+          ./gradlew --no-daemon assembleDebug -Pversion.override="${{ steps.version.outputs.version }}"
+
+      - name: Проверка и листинг артефактов
+        run: |
+          ls -la android/build/outputs/apk/debug/
+          APK_COUNT=$(ls android/build/outputs/apk/debug/*.apk | wc -l)
+          if [ "${APK_COUNT}" -lt 1 ]; then
+            echo "APK не найден"
+            exit 1
+          fi
+        # вывод имени собранного APK
+      - name: Имя APK
+        id: apk-name
+        run: |
+          APK_PATH=$(ls android/build/outputs/apk/debug/*.apk | head -1)
+          echo "name=$(basename "${APK_PATH}")" >> "$GITHUB_OUTPUT"
+
+      - name: Загрузка APK как артефакт (все ветки/теги)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ steps.version.outputs.version }}
+          path: android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      # ── Публикация GitHub Release ─────────────────────────────────────────────
+      - name: Создание GitHub Release
+        if: steps.ref-kind.outputs.is_tag == 'true' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Тренажёр математики v${{ steps.version.outputs.version }}
+          files: android/build/outputs/apk/debug/*.apk
+          generate_release_notes: true
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && (inputs.prerelease == 'true') }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

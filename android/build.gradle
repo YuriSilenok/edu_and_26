@@ -13,7 +13,51 @@ repositories {
 }
 
 group = 'com.example'
-version = '1.0.0'
+
+// ── Автоматический номер версии ──────────────────────────────────────────────
+// Версия вычисляется из git при каждой сборке:
+//   * если есть тег вида v1.2.3   → версия = "1.2.3"  (стабильный релиз);
+//   * иначе                       → версия = "0.<число коммитов>.0"  (dev-сборка).
+// К версии добавляется "+<short sha>" (metadata), отбрасываемая из versionName.
+// Принудительно задать версию можно так:
+//     ./gradlew -Pversion.override=1.2.3
+// versionCode — 10-разрядное целое (ABI-friendly): мажор*10000 + минор*100 + патч,
+// что гарантирует рост номера при каждом релизе.
+
+def runGit = { List args ->
+    try {
+        def p = (['git'] + args).execute(null, projectDir)
+        p.waitFor()
+        if (p.exitValue() == 0) return p.text.trim()
+    } catch (Exception ignored) { }
+    return null
+}
+
+def gitTag  = runGit(['describe', '--tags', '--abbrev=0'])
+def gitCnt  = runGit(['rev-list', '--count', 'HEAD'])
+def gitSha  = runGit(['rev-parse', '--short=9', 'HEAD'])
+
+def baseVersion = gitTag
+    ? (gitTag.startsWith('v') ? gitTag.substring(1) : gitTag)
+    : ('0.' + (gitCnt ?: '0') + '.0')
+def fullVersion = baseVersion + (gitSha ? ('+' + gitSha) : '')
+def useVersion  = (project.findProperty('version.override') ?: fullVersion) as String
+
+version = useVersion
+
+// Часть версии без metadata ("1.2.3" из "1.2.3+abc1234") — уходит в versionName.
+def versionCore = useVersion.replaceAll(/\+.*$/, '')
+// versionCode собирается из первых трёх числовых сегментов версии.
+def vc = 1
+versionCore.split(/\./).eachWithIndex { part, i ->
+    if (i < 3) {
+        def n = (part =~ /\d+/) ? (part as int) : 0
+        vc += n * [10000, 100, 1][i]
+    }
+}
+// ext-свойства проекта: они доступны из любых блоков build.gradle.
+ext.versionCode = vc
+ext.versionCore = versionCore
 
 android {
     // POCO M5 работает на Android 14 (Redmi), поэтому собираем
@@ -29,8 +73,34 @@ android {
         applicationId = 'com.example.pocom5'
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = '1.0'
+        // Версии вычисляются автоматически из git (см. блок выше).
+        versionCode = project.versionCode
+        versionName = project.versionCore
+    }
+}
+
+// ── Версия в имени APK (опционально) ────────────────────────────────────────
+// По умолчанию APK называется pocom5-hello-world-debug.apk.
+// Версионированные имена включаются флагом -Pset.apk.names=true и дают
+// файлы вида pocom5-hello-world-<versionName>-<buildType>.apk
+if (project.findProperty('set.apk.names') == 'true') {
+    android {
+        applicationVariants.all { variant ->
+            variant.outputs.all { output ->
+                output.outputFileName =
+                    "pocom5-hello-world-${project.versionCore}-${variant.buildType.name}.apk"
+            }
+        }
+    }
+}
+
+// ── Печать версии сборки ─────────────────────────────────────────────────────
+// Вызывается из build.bat (и удобно вручную):
+//     ./gradlew -q printVersion
+// выводит одну строку вида "1.2.3" или "0.123.0+abc1234".
+tasks.register('printVersion') {
+    doLast {
+        println project.version
     }
 }
 

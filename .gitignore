@@ -45,5 +45,11 @@ server/*.log
 /_appwidget_paths.txt
 _apk_extract/
 
+# снапшоты исходников для сравнения (машина разработчика)
+/_diff_*.txt
+/*_snap.java
+/android/MainActivity.java
+/android/_tail_logs.py
+
 # логи запуска сервера (uvicorn), снятые вручную
 /server/_server_out.txt
