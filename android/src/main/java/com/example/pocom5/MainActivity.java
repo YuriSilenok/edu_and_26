@@ -35,14 +35,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_TEXT = Color.rgb(240, 240, 240);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
 
-    /**
-     * «Окно тишины»: до этого момента MonitorService и сама MainActivity
-     * не показывают оверлей. Выставляется при нажатии на оверлее
-     * «Решать задачи» или «Родительский режим» — чтобы оверлей не
-     * возвращался, пока Activity открывается и запускает квиз.
-     */
     public static volatile long quietUntil = 0;
-
     public static volatile boolean isActivityVisible = false;
 
     private String androidId;
@@ -59,7 +52,7 @@ public class MainActivity extends Activity {
     private TextView tvQuestion;
     private TextView tvReward;
     private TextView tvStatus;
-    private TextView tvNextHint;   // «⏱ Следующий вопрос через N с» — при неверном ответе
+    private TextView tvNextHint;
     private LinearLayout answersPanel;
 
     private EditText answerInput;
@@ -74,7 +67,6 @@ public class MainActivity extends Activity {
     private Runnable unlockTickerTask;
     private boolean onUnlockedScreen = false;
 
-    // Обратный отсчёт до следующего вопроса (после неверного ответа)
     private Handler countdownHandler;
     private Runnable countdownTask;
 
@@ -248,8 +240,6 @@ public class MainActivity extends Activity {
         blocker = new BlockerOverlay(this, new BlockerOverlay.Callbacks() {
             public void onBlockerOpenApp() {
                 try {
-                    // «Окно тишины»: не даём оверлею вернуться, пока
-                    // MainActivity открывается и запускает квиз.
                     quietUntil = System.currentTimeMillis() + 5000;
                     Intent i = new Intent(MainActivity.this, MainActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -261,8 +251,6 @@ public class MainActivity extends Activity {
             }
 
             public void onBlockerParentMode() {
-                // То же самое для «Родительского режима»: пока идёт
-                // диалог ввода пароля, оверлей не должен возвращаться.
                 quietUntil = System.currentTimeMillis() + 5000;
                 if (ParentGuard.hasPassword(MainActivity.this)) {
                     askPassword("Введите пароль родителя", new Runnable() {
@@ -477,16 +465,15 @@ public class MainActivity extends Activity {
      *
      * Сервер здесь нужен только чтобы:
      *  - получить fingerprint (авторегистрация);
-     *  - подтянуть актуальный unlocked_until (если сервер знает больше);
-     *  - обновить кэш вопросов и синхронизировать очередь ответов
-     *    (это делает refreshState через QuestionStore).
+     *  - отправить накопленную очередь ответов (syncPending);
+     *  - подтянуть актуальный unlocked_until.
      *
-     * Выбор вопроса здесь не происходит — этим занимается только
-     * локальный QuestionStore.pickNext().
+     * Кэш вопросов НЕ обновляем при старте: новая политика — обновлять
+     * его только при верном ответе (когда пользователю добавились минуты),
+     * см. handleAnswer().
      */
     private void initFromServer() {
         try {
-            // Офлайн: работаем с тем, что уже есть локально.
             if (!Server.isNetworkAvailable(this)) {
                 long local = LocalUnlock.get(this);
                 if (local > unlockUntil) unlockUntil = local;
@@ -503,16 +490,11 @@ public class MainActivity extends Activity {
                 maybeAutoStartQuiz();
                 return;
             }
-
-            // Онлайн: регистрируемся (или получаем уже сохранённый fingerprint).
             JSONObject body = new JSONObject();
             body.put("android_id", androidId);
             JSONObject reg = Server.post("/api/register", body);
             fingerprint = reg.optString("fingerprint");
             QuestionStore.setFingerprint(this, fingerprint);
-
-            // Подтягиваем unlocked_until + синхронизируем очередь ответов
-            // и обновляем кэш вопросов.
             refreshState();
             maybeAutoStartQuiz();
         } catch (Exception e) {
@@ -521,10 +503,11 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Синхронизация с сервером. Вопросы НЕ выбирает — только:
-     *  - отправляет накопленные ответы (QuestionStore.syncPending);
-     *  - обновляет кэш вопросов и весов (QuestionStore.refreshQuestionCache);
+     * Синхронизация состояния с сервером. Вопросы НЕ обновляет.
+     *  - отправляет накопленную очередь ответов (syncPending);
      *  - узнаёт актуальный unlocked_until (если сервер знает больше).
+     *
+     * Кэш вопросов обновляется в handleAnswer() при верном ответе.
      */
     private void refreshState() {
         try {
@@ -534,11 +517,8 @@ public class MainActivity extends Activity {
                 return;
             }
 
-            // Отправка накопленных ответов на сервер и загрузка свежих
-            // вопросов/весов. Оба метода throttle'ятся внутри QuestionStore
-            // (не чаще 1 раза в 60 сек / 10 мин соответственно).
+            // Только отправка очереди ответов. Кэш вопросов не трогаем.
             QuestionStore.syncPending(this, fingerprint);
-            QuestionStore.refreshQuestionCache(this, fingerprint);
 
             JSONObject st = Server.get("/api/state?fingerprint=" + fingerprint);
             long until = QuestionStore.toMillis(st.optString("unlocked_until", ""));
@@ -624,29 +604,23 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Запуск квиза.
-     *
-     * Вопрос ВСЕГДА выбирается локально через QuestionStore.pickNext().
-     * Сервер не участвует в выборе — он только:
-     *  - может подкинуть свежие вопросы/веса в кэш (refreshQuestionCache);
-     *  - принять накопленные ответы (syncPending).
-     *
-     * Оба вызова throttle'ятся внутри QuestionStore, так что при частых
-     * нажатиях "Решать задачи" сеть не дёргается лишний раз.
+     * Запуск квиза. Вопрос выбирается локально, кэш вопросов не обновляем
+     * (обновление кэша — только при верном ответе, см. handleAnswer).
+     * Отправка очереди ответов (syncPending) — уместна, чтобы не копить
+     * её до следующего верного ответа.
      */
     private void startQuestions(final boolean bonus) {
         showLoading("Загружаем вопросы…");
         new Thread(new Runnable() {
             public void run() {
-                // 1. Если есть сеть — не блокируя, обновляем кэш и очередь.
+                // Отправляем накопленную очередь ответов, если есть сеть.
                 if (Server.isNetworkAvailable(MainActivity.this)) {
                     try {
                         QuestionStore.syncPending(MainActivity.this, fingerprint);
-                        QuestionStore.refreshQuestionCache(MainActivity.this, fingerprint);
                     } catch (Exception e) { }
                 }
 
-                // 2. Выбор вопроса — только локально, всегда.
+                // Вопрос выбираем только локально.
                 JSONObject offline = pickOfflineQuestion();
                 if (offline != null) {
                     JSONObject wrapped = new JSONObject();
@@ -701,7 +675,6 @@ public class MainActivity extends Activity {
     private void renderQuestion() {
         permissionsScreenShowing = false;
         errorScreenShowing = false;
-        // Останавливаем предыдущий отсчёт, если он ещё шёл.
         stopNextQuestionCountdown();
 
         JSONObject q = questions.optJSONObject(curIndex);
@@ -755,8 +728,6 @@ public class MainActivity extends Activity {
 
             tvStatus = makeText(" ", 18, COLOR_SUB, false);
 
-            // Отдельная строка под статусом — для обратного отсчёта
-            // до следующего вопроса. Скрыта, пока не понадобится.
             tvNextHint = makeText("", 18, COLOR_ACCENT, true);
             tvNextHint.setGravity(android.view.Gravity.CENTER);
             tvNextHint.setVisibility(View.GONE);
@@ -828,15 +799,9 @@ public class MainActivity extends Activity {
     // Обратный отсчёт до следующего вопроса (после неверного ответа)
     // ------------------------------------------------------------------
 
-    /**
-     * Запустить UI-тикер: под правильным ответом показываем «⏱ Следующий
-     * вопрос через N с». Работает параллельно с фоновым Thread.sleep в
-     * handleAnswer и завершается ровно тогда же — по истечении totalMs.
-     */
     private void startNextQuestionCountdown(final long totalMs) {
         final long startMs = System.currentTimeMillis();
 
-        // Первый кадр — сразу, синхронно с показом правильного ответа.
         runOnUiThread(new Runnable() {
             public void run() {
                 if (tvNextHint == null) return;
@@ -870,7 +835,6 @@ public class MainActivity extends Activity {
         try { countdownHandler.post(countdownTask); } catch (Exception e) { }
     }
 
-    /** Остановить тикер и спрятать строку отсчёта. */
     private void stopNextQuestionCountdown() {
         if (countdownHandler != null) {
             try { countdownHandler.removeCallbacksAndMessages(null); } catch (Exception e) { }
@@ -883,7 +847,7 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Таймер доступа к телефону (unlocked_until) — виден на всех экранах
+    // Таймер доступа к телефону
     // ------------------------------------------------------------------
 
     private void startUnlockTicker() {
@@ -934,11 +898,7 @@ public class MainActivity extends Activity {
     }
 
     private void maybeShowBlockerOnResume() {
-        // Если пришли из оверлея «Решать задачи» — квиз стартанёт сам,
-        // оверлей возвращать не нужно.
         if (pendingQuizStart) return;
-        // «Окно тишины»: пользователь только что нажал кнопку на оверлее,
-        // MainActivity ещё догружается — не показываем оверлей.
         if (System.currentTimeMillis() < quietUntil) return;
 
         long now = System.currentTimeMillis();
@@ -982,13 +942,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Отправка ответа.
-     *
-     * Работает ТОЛЬКО локально: проверяем ответ через answerOffline(),
+     * Отправка ответа. Работает ТОЛЬКО локально: проверяем через answerOffline,
      * продлеваем доступ, кладём ответ в очередь синхронизации. На сервер
-     * ничего не отправляем в этот момент — отправка произойдёт при
-     * следующем refreshState() или по событию CONNECTIVITY_ACTION
-     * в MonitorService.
+     * в этот момент ничего не отправляем.
      */
     private void submitAnswerText() {
         if (!answering || fingerprint.length() == 0) return;
@@ -999,19 +955,11 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
-                // Локальная проверка. answerOffline:
-                //   - находит вопрос в кэше по question_id;
-                //   - сверяет normalizeMathAnswer(ответ) с correct_answer;
-                //   - при верном ответе продлевает unlockUntil/LocalUnlock;
-                //   - кладёт ответ в pending-очередь (enqueuePendingAnswer);
-                //   - возвращает JSON с is_correct / correct_answer /
-                //     added_minutes / next_question.
                 JSONObject local = answerOffline(q, text, 0);
                 if (local == null) {
                     showError("Не удалось проверить ответ:\nвопрос не найден в кэше");
                     return;
                 }
-                // Показываем результат и переходим к следующему вопросу.
                 handleAnswer(local);
             }
         }).start();
@@ -1020,10 +968,11 @@ public class MainActivity extends Activity {
     /**
      * Показ результата ответа и переход к следующему вопросу.
      *
-     * res — всегда ЛОКАЛЬНЫЙ результат из answerOffline(). Серверных
-     * полей unlocked_until / next_question здесь уже нет; всё считает
-     * answerOffline. Тем не менее логика ниже совместима и со старым
-     * форматом (на случай, если когда-нибудь ответ всё же придёт с сервера).
+     * Единственное место, где обновляется кэш вопросов и весов:
+     * при верном ответе (correct == true) запускаем фоновый поток,
+     * который вызывает QuestionStore.refreshQuestionCacheNow().
+     * Это гарантирует, что новые вопросы подтянутся ровно в тот момент,
+     * когда пользователю добавились минуты на таймере.
      */
     private void handleAnswer(final JSONObject res) {
         final boolean correct = res.optBoolean("is_correct", false);
@@ -1054,6 +1003,22 @@ public class MainActivity extends Activity {
             });
         }
 
+        // ================================================================
+        // ГЛАВНОЕ: верный ответ → пользователю добавились минуты →
+        // подтягиваем свежие вопросы и веса с сервера. В фоне, чтобы не
+        // тормозить показ результата и переход к следующему примеру.
+        // ================================================================
+        if (correct && fingerprint != null && fingerprint.length() > 0
+                && Server.isNetworkAvailable(MainActivity.this)) {
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
+                    } catch (Exception e) { }
+                }
+            }).start();
+        }
+
         // Пауза до следующего вопроса:
         //   верный  → фиксированные 1 с;
         //   неверный → минуты доступа / 10, но не меньше 5 с.
@@ -1079,13 +1044,12 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 2. При неверном ответе — под правильным ответом запускаем
-        //    обратный отсчёт до следующего вопроса.
+        // 2. При неверном ответе — обратный отсчёт.
         if (!correct) {
             startNextQuestionCountdown(fMsPause);
         }
 
-        // 3. Ждём в фоне, чтобы дать пользователю прочитать ответ.
+        // 3. Ждём в фоне.
         try { Thread.sleep(fMsPause); } catch (Exception e) { }
 
         // 4. Гарантированно прячем отсчёт перед переходом.
@@ -1163,14 +1127,6 @@ public class MainActivity extends Activity {
 
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
 
-    /**
-     * Локальная проверка ответа и продление доступа.
-     *
-     * Никаких сетевых вызовов: всё делается по кэшу вопросов
-     * (QuestionStore.loadCache). Ответ кладётся в очередь синхронизации
-     * через enqueuePendingAnswer — отправится на сервер позже,
-     * при следующем syncPending().
-     */
     private JSONObject answerOffline(JSONObject question, String text, int seconds) {
         try {
             JSONArray cache = loadQuestionCache();
@@ -1464,8 +1420,6 @@ public class MainActivity extends Activity {
         MonitorService.start(this);
         if (permissionsScreenShowing) showPermissionsScreen();
         if (fingerprint.length() > 0) startUnlockTicker();
-        // Если пришли из оверлея «Решать задачи» — оверлей не возвращаем:
-        // квиз стартанёт из maybeAutoStartQuiz() после initFromServer().
         if (!pendingQuizStart) {
             maybeShowBlockerOnResume();
         }

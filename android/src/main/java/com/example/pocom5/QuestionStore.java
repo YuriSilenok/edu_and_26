@@ -9,19 +9,18 @@ import org.json.JSONObject;
  * Работа с офлайн-кэшем вопросов (SharedPreferences "offline_cache", ключ
  * "questions_cache" — JSON-массив вопросов с correct_answer).
  *
- * Раньше эта логика жила в MainActivity (loadQuestionCache / pickOfflineQuestion /
- * questionRewardMinutes / markQuestionShown) и была недоступна фоновому сервису.
- * Теперь MonitorService тоже умеет брать вопрос из кэша, не дублируя логику.
- *
- * Все методы статические и работают от Context (Activity или Service), чтобы
- * ими можно было пользоваться и из MonitorService, который Activity не держит.
- *
  * Ключи SharedPreferences НЕ меняем (совместимость с установленными приложениями):
  *  - "offline_cache" -> "questions_cache"     (сам кэш вопросов)
  *    "offline_cache" -> "shown_question_ids"  (моменты последних показов, 24ч-правило)
  *    "offline_cache" -> "pending_answers"     (очередь неотправленных ответов)
  *    "offline_cache" -> "local_unlock_until"  (локальная «продлёнка»)
  *    "offline_cache" -> "fingerprint"         (отпечаток устройства для фоновой синхронизации)
+ *
+ * Throttle:
+ *  - syncPending() — не чаще 1 раза в 60 сек (ключ last_sync_pending_ms);
+ *  - refreshQuestionCache() — не чаще 1 раза в 10 минут (ключ last_cache_refresh_ms);
+ *  - refreshQuestionCacheNow() — БЕЗ throttle: вызывающий сам решает,
+ *    когда обновлять (сейчас это делается при каждом верном ответе).
  */
 public class QuestionStore {
 
@@ -32,11 +31,18 @@ public class QuestionStore {
     private static final String KEY_FINGERPRINT = "fingerprint";
     private static final long H24_MS = 24L * 3600L * 1000L;
 
-    // Порог повторной синхронизации офлайн-ответов: не чаще 1 раза в 60с (FR-NET-04).
+    // Порог повторной синхронизации офлайн-ответов: не чаще 1 раза в 60с.
     private static final long SYNC_MIN_INTERVAL_MS = 60L * 1000L;
-    // Порог обновления кэша вопросов: не чаще 1 раза в 10 минут (FR-NET-05).
+    // Порог обновления кэша вопросов «по расписанию»: не чаще 1 раза в 10 минут.
+    // refreshQuestionCacheNow() этот порог игнорирует — его вызывает
+    // MainActivity при каждом верном ответе (пользователю добавились минуты).
     private static final long CACHE_MIN_INTERVAL_MS = 10L * 60L * 1000L;
-    private static final String KEY_LAST_SYNC = "last_sync_ms";       // когда последний раз ходили на сервер
+
+    // Раньше был один ключ last_sync_ms на оба метода — это приводило к тому,
+    // что syncPending() и refreshQuestionCache() блокировали друг друга.
+    // Разделили: отдельный ключ для отправки очереди и отдельный для кэша.
+    private static final String KEY_LAST_SYNC_PENDING = "last_sync_pending_ms";
+    private static final String KEY_LAST_CACHE_REFRESH = "last_cache_refresh_ms";
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
@@ -54,9 +60,7 @@ public class QuestionStore {
     }
 
     // ------------------------------------------------------------------
-    // Отпечаток устройства (fingerprint). MainActivity сохраняет его после
-    // авторегистрации, а MonitorService использует для синхронизации очереди
-    // ответов при появлении сети (FR-NET-09) даже когда Activity закрыта.
+    // Отпечаток устройства (fingerprint).
     // ------------------------------------------------------------------
     public static String getFingerprint(Context ctx) {
         try {
@@ -69,9 +73,7 @@ public class QuestionStore {
     public static void setFingerprint(Context ctx, String fp) {
         try {
             prefs(ctx).edit().putString(KEY_FINGERPRINT, fp == null ? "" : fp).commit();
-        } catch (Exception e) {
-            // Не критично: без отпечатка фоновая синхронизация не запустится
-        }
+        } catch (Exception e) { }
     }
 
     /** Есть ли хоть один вопрос в офлайн-кэше. */
@@ -83,11 +85,10 @@ public class QuestionStore {
         }
     }
 
-    /** Сколько минут доступа принесёт верный ответ на этот вопрос (кэш/сервер). */
+    /** Сколько минут доступа принесёт верный ответ на этот вопрос. */
     public static int rewardMinutes(JSONObject q) {
         if (q == null) return 0;
         if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
-        // Старый кэш без поля «minutes» — награда равна весу вопроса (до 1).
         int w = (int) Math.round(q.optDouble("weight", 5.0));
         return Math.max(1, w);
     }
@@ -98,9 +99,7 @@ public class QuestionStore {
             JSONObject o = new JSONObject(prefs(ctx).getString(KEY_SHOWN_IDS, "{}"));
             o.put(String.valueOf(questionId), System.currentTimeMillis());
             prefs(ctx).edit().putString(KEY_SHOWN_IDS, o.toString()).commit();
-        } catch (Exception e) {
-            // Пометка не критична — просто вопрос покажется чаще
-        }
+        } catch (Exception e) { }
     }
 
     /**
@@ -109,14 +108,13 @@ public class QuestionStore {
      *  - если таких нет — берём самый старый показ;
      *  - выбор случайный, вероятность пропорциональна весу (weight).
      * Возвращает null, если кэш пуст. Показанный вопрос помечается в
-     * "shown_question_ids" (как в старом MainActivity.pickOfflineQuestion).
+     * "shown_question_ids".
      */
     public static JSONObject pickNext(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
             if (cache.length() == 0) return null;
 
-            // метки показов для 24-часового правила
             java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
             try {
                 String s = prefs(ctx).getString(KEY_SHOWN_IDS, "{}");
@@ -129,7 +127,6 @@ public class QuestionStore {
             } catch (Exception e) { }
 
             long now = System.currentTimeMillis();
-            // Кандидаты: те, что не показывались за 24 часа
             JSONArray candidates = new JSONArray();
             double totalWeight = 0;
             for (int i = 0; i < cache.length(); i++) {
@@ -160,7 +157,6 @@ public class QuestionStore {
                 return null;
             }
 
-            // random.choices по весам
             double r = Math.random() * totalWeight;
             double acc = 0;
             for (int i = 0; i < candidates.length(); i++) {
@@ -180,14 +176,13 @@ public class QuestionStore {
     }
 
     // ------------------------------------------------------------------
-    // Очередь неотправленных ответов + синхронизация (FR-NET-04, FR-NET-09)
+    // Очередь неотправленных ответов + синхронизация
     // ------------------------------------------------------------------
 
     /** Добавить офлайн-ответ в очередь неотправленного на сервер. */
     public static void enqueuePendingAnswer(Context ctx, JSONObject ans) {
         try {
             JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
-            // Не дублируем одинаковые токены
             boolean dup = false;
             for (int i = 0; i < pending.length(); i++) {
                 JSONObject p = pending.optJSONObject(i);
@@ -208,10 +203,19 @@ public class QuestionStore {
         }
     }
 
-    /** Когда последний раз успешно ходили на сервер (для throttle). */
+    /** Когда последний раз успешно отправляли очередь ответов (для throttle). */
     public static long lastSyncMs(Context ctx) {
         try {
-            return prefs(ctx).getLong(KEY_LAST_SYNC, 0);
+            return prefs(ctx).getLong(KEY_LAST_SYNC_PENDING, 0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Когда последний раз обновляли кэш вопросов (для диагностики). */
+    public static long lastCacheRefreshMs(Context ctx) {
+        try {
+            return prefs(ctx).getLong(KEY_LAST_CACHE_REFRESH, 0);
         } catch (Exception e) {
             return 0;
         }
@@ -219,8 +223,8 @@ public class QuestionStore {
 
     /**
      * Отправляет накопленные офлайн-ответы на сервер и очищает очередь.
-     * Возвращает true, если запрос реально выполнен (сеть была и throttle
-     * позволяет). Не чаще 1 раза в 60 секунд (FR-NET-04).
+     * Возвращает true, если запрос реально выполнен.
+     * Не чаще 1 раза в 60 секунд (SYNC_MIN_INTERVAL_MS).
      */
     public static boolean syncPending(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
@@ -245,11 +249,6 @@ public class QuestionStore {
     /** Обработка ответа сервера: чистка очереди от применённых/пропущенных. */
     private static boolean handleSyncResult(Context ctx, JSONArray pending, JSONObject res) {
         try {
-            // Очередь чистим от ВСЕХ ответов, о которых сервер дал ответ.
-            // Статус "applied" — ответ принят и применён, можно удалять.
-            // Статус "skipped" — ответ уже обработан ранее (повтор): это конечное
-            // состояние, держать его в очереди нельзя — иначе тот же ответ будет
-            // улетать на сервер при каждой синхронизации вечно.
             java.util.Set<String> done = new java.util.HashSet<String>();
             JSONArray results = res.optJSONArray("results");
             if (results != null) {
@@ -269,28 +268,54 @@ public class QuestionStore {
             }
             prefs(ctx).edit()
                     .putString(KEY_PENDING, remaining.toString())
-                    .putLong(KEY_LAST_SYNC, System.currentTimeMillis())
+                    .putLong(KEY_LAST_SYNC_PENDING, System.currentTimeMillis())
                     .commit();
             return true;
         } catch (Exception e) {
-            // нет сети / сервер недоступен — очередь остаётся
             return false;
         }
     }
 
-    /** Обновить кэш вопросов с сервера. Не чаще 1 раза в 10 минут (FR-NET-05). */
+    /**
+     * Обновить кэш вопросов с сервера с учётом throttle (не чаще 1 раза в 10 минут).
+     * Оставлен для обратной совместимости и для случаев, когда обновление
+     * «по расписанию» уместно. Основной путь в приложении — refreshQuestionCacheNow(),
+     * который вызывается при каждом верном ответе.
+     */
     public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
         try {
-            long last = lastSyncMs(ctx);
+            long last = lastCacheRefreshMs(ctx);
             long now = System.currentTimeMillis();
             if (now - last < CACHE_MIN_INTERVAL_MS) return false; // throttle
+            return downloadCache(ctx, fingerprint);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Обновить кэш вопросов с сервера БЕЗ throttle.
+     * Используется, когда вызывающая сторона сама решает, что обновление
+     * уместно (сейчас — при каждом верном ответе: пользователю добавились
+     * минуты, значит, самое время подтянуть свежие вопросы и веса).
+     *
+     * Возвращает true, если запрос выполнен и кэш обновлён.
+     */
+    public static boolean refreshQuestionCacheNow(Context ctx, String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return false;
+        return downloadCache(ctx, fingerprint);
+    }
+
+    /** Собственно скачивание кэша с сервера. Общий код для обоих методов. */
+    private static boolean downloadCache(Context ctx, String fingerprint) {
+        try {
             JSONObject cache = Server.get("/api/questions/cache?fingerprint=" + fingerprint);
             JSONArray qs = cache.optJSONArray("questions");
             if (qs != null && qs.length() > 0) {
                 prefs(ctx).edit()
                         .putString(KEY_QS_CACHE, qs.toString())
-                        .putLong(KEY_LAST_SYNC, now)
+                        .putLong(KEY_LAST_CACHE_REFRESH, System.currentTimeMillis())
                         .commit();
             }
             return true;
@@ -304,11 +329,6 @@ public class QuestionStore {
     // ISO-дата -> миллисекунды (общий парсер для MainActivity и сервиса)
     // ------------------------------------------------------------------
 
-    /**
-     * Парсер ISO-даты (yyyy-MM-ddTHH:mm:ss[.sss][±HH:MM|Z]) -> миллисекунды
-     * (UTC-момент). Если в строке указан часовой пояс, он учитывается; иначе
-     * значение трактуется как локальное время устройства.
-     */
     public static long toMillis(String iso) {
         if (iso == null) return 0;
         try {
@@ -363,4 +383,4 @@ public class QuestionStore {
             return 0;
         }
     }
-    }
+}
