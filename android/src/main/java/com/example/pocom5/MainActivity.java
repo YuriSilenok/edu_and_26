@@ -472,8 +472,21 @@ public class MainActivity extends Activity {
         root.addView(back);
     }
 
+    /**
+     * Регистрация устройства + первичная синхронизация состояния.
+     *
+     * Сервер здесь нужен только чтобы:
+     *  - получить fingerprint (авторегистрация);
+     *  - подтянуть актуальный unlocked_until (если сервер знает больше);
+     *  - обновить кэш вопросов и синхронизировать очередь ответов
+     *    (это делает refreshState через QuestionStore).
+     *
+     * Выбор вопроса здесь не происходит — этим занимается только
+     * локальный QuestionStore.pickNext().
+     */
     private void initFromServer() {
         try {
+            // Офлайн: работаем с тем, что уже есть локально.
             if (!Server.isNetworkAvailable(this)) {
                 long local = LocalUnlock.get(this);
                 if (local > unlockUntil) unlockUntil = local;
@@ -490,11 +503,16 @@ public class MainActivity extends Activity {
                 maybeAutoStartQuiz();
                 return;
             }
+
+            // Онлайн: регистрируемся (или получаем уже сохранённый fingerprint).
             JSONObject body = new JSONObject();
             body.put("android_id", androidId);
             JSONObject reg = Server.post("/api/register", body);
             fingerprint = reg.optString("fingerprint");
             QuestionStore.setFingerprint(this, fingerprint);
+
+            // Подтягиваем unlocked_until + синхронизируем очередь ответов
+            // и обновляем кэш вопросов.
             refreshState();
             maybeAutoStartQuiz();
         } catch (Exception e) {
@@ -502,6 +520,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Синхронизация с сервером. Вопросы НЕ выбирает — только:
+     *  - отправляет накопленные ответы (QuestionStore.syncPending);
+     *  - обновляет кэш вопросов и весов (QuestionStore.refreshQuestionCache);
+     *  - узнаёт актуальный unlocked_until (если сервер знает больше).
+     */
     private void refreshState() {
         try {
             if (!Server.isNetworkAvailable(this)) {
@@ -509,6 +533,10 @@ public class MainActivity extends Activity {
                 else showLocked();
                 return;
             }
+
+            // Отправка накопленных ответов на сервер и загрузка свежих
+            // вопросов/весов. Оба метода throttle'ятся внутри QuestionStore
+            // (не чаще 1 раза в 60 сек / 10 мин соответственно).
             QuestionStore.syncPending(this, fingerprint);
             QuestionStore.refreshQuestionCache(this, fingerprint);
 
@@ -595,38 +623,42 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Запуск квиза.
+     *
+     * Вопрос ВСЕГДА выбирается локально через QuestionStore.pickNext().
+     * Сервер не участвует в выборе — он только:
+     *  - может подкинуть свежие вопросы/веса в кэш (refreshQuestionCache);
+     *  - принять накопленные ответы (syncPending).
+     *
+     * Оба вызова throttle'ятся внутри QuestionStore, так что при частых
+     * нажатиях "Решать задачи" сеть не дёргается лишний раз.
+     */
     private void startQuestions(final boolean bonus) {
         showLoading("Загружаем вопросы…");
         new Thread(new Runnable() {
             public void run() {
-                if (!Server.isNetworkAvailable(MainActivity.this)) {
-                    answerWithOfflineQuestion(bonus, null);
-                    return;
+                // 1. Если есть сеть — не блокируя, обновляем кэш и очередь.
+                if (Server.isNetworkAvailable(MainActivity.this)) {
+                    try {
+                        QuestionStore.syncPending(MainActivity.this, fingerprint);
+                        QuestionStore.refreshQuestionCache(MainActivity.this, fingerprint);
+                    } catch (Exception e) { }
                 }
-                try {
-                    JSONObject body = new JSONObject();
-                    body.put("fingerprint", fingerprint);
-                    JSONObject quiz = Server.post("/api/questions/start", body);
-                    beginQuiz(quiz, bonus);
-                } catch (Exception e) {
-                    answerWithOfflineQuestion(bonus, e);
+
+                // 2. Выбор вопроса — только локально, всегда.
+                JSONObject offline = pickOfflineQuestion();
+                if (offline != null) {
+                    JSONObject wrapped = new JSONObject();
+                    try { wrapped.put("question", offline); } catch (Exception e) { }
+                    beginQuiz(wrapped, bonus);
+                } else {
+                    if (bonus) applyAccessScreen();
+                    else showError("Нет вопросов для тренировки:\n"
+                            + "кэш пуст, а сервер недоступен");
                 }
             }
         }).start();
-    }
-
-    private void answerWithOfflineQuestion(final boolean bonus, final Exception error) {
-        JSONObject offline = pickOfflineQuestion();
-        if (offline != null) {
-            JSONObject wrapped = new JSONObject();
-            try { wrapped.put("question", offline); } catch (Exception e) { }
-            beginQuiz(wrapped, bonus);
-            toast("Нет связи — вопросы из кэша");
-        } else {
-            if (bonus) applyAccessScreen();
-            else showError("Не удалось загрузить вопросы:\n"
-                    + (error != null ? error.getMessage() : "нет сети"));
-        }
     }
 
     private void showLoading(String msg) {
@@ -949,6 +981,15 @@ public class MainActivity extends Activity {
         blockerActive = false;
     }
 
+    /**
+     * Отправка ответа.
+     *
+     * Работает ТОЛЬКО локально: проверяем ответ через answerOffline(),
+     * продлеваем доступ, кладём ответ в очередь синхронизации. На сервер
+     * ничего не отправляем в этот момент — отправка произойдёт при
+     * следующем refreshState() или по событию CONNECTIVITY_ACTION
+     * в MonitorService.
+     */
     private void submitAnswerText() {
         if (!answering || fingerprint.length() == 0) return;
         answering = false;
@@ -958,36 +999,32 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
-                if (!Server.isNetworkAvailable(MainActivity.this)) {
-                    applyOfflineAnswer(q, text);
+                // Локальная проверка. answerOffline:
+                //   - находит вопрос в кэше по question_id;
+                //   - сверяет normalizeMathAnswer(ответ) с correct_answer;
+                //   - при верном ответе продлевает unlockUntil/LocalUnlock;
+                //   - кладёт ответ в pending-очередь (enqueuePendingAnswer);
+                //   - возвращает JSON с is_correct / correct_answer /
+                //     added_minutes / next_question.
+                JSONObject local = answerOffline(q, text, 0);
+                if (local == null) {
+                    showError("Не удалось проверить ответ:\nвопрос не найден в кэше");
                     return;
                 }
-                try {
-                    JSONObject body = new JSONObject();
-                    body.put("fingerprint", fingerprint);
-                    body.put("question_id", q.optInt("question_id"));
-                    if (q.has("answer_token")) body.put("answer_token", q.optString("answer_token"));
-                    body.put("answer_text", text);
-                    body.put("seconds", 0.0);
-                    JSONObject res = Server.post("/api/questions/answer", body);
-                    handleAnswer(res);
-                } catch (Exception e) {
-                    applyOfflineAnswer(q, text);
-                }
-            }
-
-            private void applyOfflineAnswer(final JSONObject q, final String text) {
-                JSONObject local = answerOffline(q, text, 0);
-                if (local != null) {
-                    handleAnswer(local);
-                    toast("Нет связи — ответ сохранён локально");
-                } else {
-                    showError("Ошибка отправки ответа:\nнет сети");
-                }
+                // Показываем результат и переходим к следующему вопросу.
+                handleAnswer(local);
             }
         }).start();
     }
 
+    /**
+     * Показ результата ответа и переход к следующему вопросу.
+     *
+     * res — всегда ЛОКАЛЬНЫЙ результат из answerOffline(). Серверных
+     * полей unlocked_until / next_question здесь уже нет; всё считает
+     * answerOffline. Тем не менее логика ниже совместима и со старым
+     * форматом (на случай, если когда-нибудь ответ всё же придёт с сервера).
+     */
     private void handleAnswer(final JSONObject res) {
         final boolean correct = res.optBoolean("is_correct", false);
         final String correctAnswer = res.optString("correct_answer", "");
@@ -1033,7 +1070,6 @@ public class MainActivity extends Activity {
                 if (correct) {
                     tvStatus.setTextColor(COLOR_GREEN);
                     tvStatus.setText("✅ Верно! +" + earnedMinutes + " минут");
-                    // При верном ответе отсчёт не нужен — прячем.
                     if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
                 } else {
                     tvStatus.setTextColor(COLOR_RED);
@@ -1052,8 +1088,7 @@ public class MainActivity extends Activity {
         // 3. Ждём в фоне, чтобы дать пользователю прочитать ответ.
         try { Thread.sleep(fMsPause); } catch (Exception e) { }
 
-        // 4. Гарантированно прячем отсчёт перед переходом (даже если
-        //    тикер по какой-то причине не успел это сделать сам).
+        // 4. Гарантированно прячем отсчёт перед переходом.
         runOnUiThread(new Runnable() {
             public void run() {
                 if (tvNextHint != null) {
@@ -1128,6 +1163,14 @@ public class MainActivity extends Activity {
 
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
 
+    /**
+     * Локальная проверка ответа и продление доступа.
+     *
+     * Никаких сетевых вызовов: всё делается по кэшу вопросов
+     * (QuestionStore.loadCache). Ответ кладётся в очередь синхронизации
+     * через enqueuePendingAnswer — отправится на сервер позже,
+     * при следующем syncPending().
+     */
     private JSONObject answerOffline(JSONObject question, String text, int seconds) {
         try {
             JSONArray cache = loadQuestionCache();
@@ -1410,7 +1453,6 @@ public class MainActivity extends Activity {
         super.onPause();
         isActivityVisible = false;
         stopUnlockTicker();
-        // Останавливаем отсчёт до следующего вопроса, если он шёл.
         stopNextQuestionCountdown();
         if (blocker != null) hideBlockerPanel();
     }
