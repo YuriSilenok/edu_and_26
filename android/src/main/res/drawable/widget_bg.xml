@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Тёмный скруглённый фон виджета «Обратный отсчёт до блокировки».
-  Цвет совпадает с фоном приложения MainActivity (COLOR_BG = #181A24).
-  Только статичный <shape>: без ripple/selector/темы — RemoteViews умеют
-  инфлейтить только простые drawable (FR-WDG-01.3.6).
+  Скруглённый тёмный фон для виджета (совпадает по стилю с MainActivity).
+  Простой shape: solid + corners, никаких зависимостей.
 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="#181A24" />
-    <corners android:radius="12dip" />
+    <corners android:radius="12dp" />
 </shape>

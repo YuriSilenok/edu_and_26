@@ -1,35 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Разрешение на доступ в сеть: без него приложение не может открывать
-         сокеты и все HTTP-запросы молча падают (SecurityException в logcat). -->
+    <!-- Разрешение на доступ в сеть. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Нужно, чтобы ConnectivityManager.getActiveNetworkInfo() (Server.isNetworkAvailable)
-         не бросал SecurityException. Без него приложение всегда считает, что сети
-         нет, и уходит в офлайн-режим даже при рабочем интернете. -->
+    <!-- Доступ к состоянию сети (ConnectivityManager.getActiveNetworkInfo). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- «Мешающая» панель поверх всех окон (полноэкранный оверлей):
-         требуется SYSTEM_ALERT_WINDOW (Android 6+; для <6 не нужно). -->
+    <!-- «Мешающая» панель поверх всех окон (полноэкранный оверлей). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Фоновый сервис напоминаний (чтобы панель/напоминание работали,
-         когда приложение свёрнуто). Тип не указываем специальный — используем
-         общий, чтобы не завязываться на условия Android 14. -->
+    <!-- Фоновый сервис напоминаний. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- Android 14 (API 34) требует указывать тип foreground-сервиса.
-         specialUse — единственный подходящий тип: наш сервис показывает
-         оверлей-блокировщик и системные уведомления (не dataSync/работа). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- После перезагрузки устройства MonitorService нужно запустить заново. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Сервер работает по http:// (а не https://). Начиная с Android 9
-         (targetSdk 28+) cleartext-трафик запрещён по умолчанию, поэтому
-         включаем его явно через android:usesCleartextTraffic="true". -->
+    <!-- Разрешение на запрос «не оптимизировать батарею».
+         Используется на стартовом экране разрешений (MainActivity). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application android:label="Тренажёр математики"
+                 android:icon="@drawable/app_icon"
                  android:usesCleartextTraffic="true">
         <activity android:name="com.example.pocom5.MainActivity"
                   android:label="Тренажёр математики"
@@ -40,25 +34,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Foreground-сервис: монитор доступа. Работает независимо от
-             MainActivity, показывает оверлей-блокировщик и после того, как
-             Activity закрыта (finish, свайп, убийство процесса). -->
         <service android:name="com.example.pocom5.MonitorService"
                  android:exported="false"
                  android:foregroundServiceType="specialUse">
-            <!-- Обоснование типа specialUse (см. политику Google Play):
-                 приложение показывает полноэкранный оверлей поверх всех окон
-                 и системные уведомления, чтобы контроль времени ребёнка работал
-                 даже когда само приложение закрыто. -->
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="screen_time_parental_monitor" />
         </service>
 
-        <!-- Виджет «Обратный отсчёт до блокировки» на рабочем столе.
-             Обновляется не системой (updatePeriodMillis="0"), а тиком
-             MonitorService раз в секунду и по событию изменения
-             unlock_until_ms (см. CountdownWidgetProvider.updateAll). -->
+        <!-- Виджет «Обратный отсчёт до блокировки» на рабочем столе. -->
         <receiver android:name=".CountdownWidgetProvider"
                   android:exported="true">
             <intent-filter>
@@ -68,8 +52,6 @@
                        android:resource="@xml/countdown_widget_info" />
         </receiver>
 
-        <!-- После загрузки устройства всегда запускаем MonitorService:
-             блокировка должна «вернуться» после перезагрузки. -->
         <receiver android:name="com.example.pocom5.BootReceiver"
                   android:exported="false">
             <intent-filter>
@@ -77,15 +59,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- Родительская защита: приёмник «администратор устройства».
-             Пока приложение активно как администратор, удалить его штатно
-             нельзя (система сначала требует отключить администратора).
-             Для полной блокировки удаления нужен Device Owner, см. README. -->
         <receiver android:name="com.example.pocom5.AdminReceiver"
                   android:permission="android.permission.BIND_DEVICE_ADMIN"
                   android:exported="true">
             <meta-data
-                android:name="android.app.device_admin"
+                android:name="android.app.admin.device_admin"
                 android:resource="@xml/device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
