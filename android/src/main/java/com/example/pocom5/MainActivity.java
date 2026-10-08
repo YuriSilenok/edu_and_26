@@ -1061,7 +1061,15 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        stopNextQuestionCountdown();
+        // Останавливаем Handler обратного отсчёта. Разрешаем только на UI-потоке,
+        // т.к. stopNextQuestionCountdown() трогает tvNextHint.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stopNextQuestionCountdown();
+        } else {
+            runOnUiThread(new Runnable() {
+                public void run() { stopNextQuestionCountdown(); }
+            });
+        }
 
         // 5. Переходим к следующему вопросу.
         final JSONObject fNext = next;
