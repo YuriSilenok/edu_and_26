@@ -1,0 +1,414 @@
+"""HTTP-вьюхи, повторяющие контракт FastAPI-версии.
+
+Клиент-Android ожидает те же URL, тела запросов и структуры ответов.
+Все вьюхи помечены @csrf_exempt — CSRF-защита тут не нужна (нет сессий).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+from typing import Any, Dict, Optional
+
+from django.db import transaction
+from django.http import HttpRequest, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+
+from .logic import (
+    access_minutes,
+    cleanup_old_shows,
+    default_topic,
+    device_fingerprint,
+    device_weight,
+    failure_weight,
+    iso_utc,
+    new_question_token,
+    normalize_math_answer,
+    pick_weighted_question,
+    record_question_show,
+    success_weight,
+)
+from .models import (
+    DEFAULT_WEIGHT,
+    Device,
+    Question,
+    QuestionShow,
+    Topic,
+)
+
+# ---------------------------------------------------------------------------
+# Хелперы
+# ---------------------------------------------------------------------------
+def _json(request: HttpRequest) -> Dict[str, Any]:
+    try:
+        return json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
+def _err(status: int, detail: str) -> JsonResponse:
+    return JsonResponse({"detail": detail}, status=status)
+
+
+def _require(body: Dict[str, Any], *fields: str) -> Optional[JsonResponse]:
+    for f in fields:
+        if f not in body or body[f] is None:
+            return _err(422, f"field required: {f}")
+    return None
+
+
+def _get_device(fingerprint: str) -> Optional[Device]:
+    return Device.objects.filter(fingerprint=fingerprint).first()
+
+
+def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[str, Any]:
+    per_w = device_weight(device, q)
+    return {
+        "question_id": q.id,
+        "text": q.text,
+        "weight": per_w,
+        "minutes": max(1, per_w),
+        "answer_token": token,
+    }
+
+
+def _extend_unlock(device: Device, minutes: int) -> None:
+    now = dt.datetime.now()
+    base = (
+        device.unlocked_until
+        if device.unlocked_until and device.unlocked_until > now
+        else now
+    )
+    device.unlocked_until = base + dt.timedelta(minutes=minutes)
+    device.save(update_fields=["unlocked_until"])
+
+
+def _find_show(device: Device, token: str) -> Optional[QuestionShow]:
+    return QuestionShow.objects.filter(
+        answer_token=token, device_id=device.id
+    ).first()
+
+
+def _has_recent_answer(device: Device, question_id: int, days: int = 7) -> bool:
+    cutoff = dt.datetime.now() - dt.timedelta(days=days)
+    return QuestionShow.objects.filter(
+        device_id=device.id,
+        question_id=question_id,
+        answered_at__isnull=False,
+        answered_at__gte=cutoff,
+    ).exists()
+
+
+def _apply_answer(device: Device, q: Question, answer_text: str) -> Dict[str, Any]:
+    correct = normalize_math_answer(answer_text) == normalize_math_answer(q.correct_answer)
+    cur = device_weight(device, q)
+
+    minutes = 0
+    if correct:
+        minutes = access_minutes(device, q)
+        new_val = set_device_weight(device, q, success_weight(cur))
+        _extend_unlock(device, minutes)
+    else:
+        new_val = set_device_weight(device, q, failure_weight(cur))
+
+    return {
+        "is_correct": correct,
+        "correct_answer": q.correct_answer,
+        "new_weight": new_val,
+        "added_minutes": minutes,
+        "unlocked_until": iso_utc(device.unlocked_until),
+    }
+
+
+# ---------------------------------------------------------------------------
+# POST /api/register
+# ---------------------------------------------------------------------------
+@csrf_exempt
+@require_http_methods(["POST"])
+def api_register(request: HttpRequest) -> JsonResponse:
+    body = _json(request)
+    android_id = body.get("android_id", "") or ""
+    name = body.get("name", "") or ""
+
+    fingerprint = device_fingerprint(android_id)
+    dev = _get_device(fingerprint)
+    if dev is None:
+        topic = default_topic()
+        dev = Device.objects.create(
+            fingerprint=fingerprint,
+            name=name,
+            subject_id=topic.subject_id if topic else None,
+            topic_id=topic.id if topic else None,
+            unlocked_until=None,
+        )
+
+    return JsonResponse(
+        {
+            "fingerprint": dev.fingerprint,
+            "registered": True,
+            "topic_id": dev.topic_id,
+            "topic_name": dev.topic.name if dev.topic else None,
+            "subject_name": dev.subject.name if dev.subject else None,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/questions/start
+# ---------------------------------------------------------------------------
+@csrf_exempt
+@require_http_methods(["POST"])
+def api_questions_start(request: HttpRequest) -> JsonResponse:
+    body = _json(request)
+    err = _require(body, "fingerprint")
+    if err:
+        return err
+
+    dev = _get_device(body["fingerprint"])
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    topic = Topic.objects.filter(id=dev.topic_id).first() if dev.topic_id else None
+    if topic is None or not topic.enabled:
+        topic = default_topic()
+        if topic is None:
+            return _err(400, "Нет доступных тем")
+        dev.topic_id = topic.id
+        dev.subject_id = topic.subject_id
+        dev.save(update_fields=["topic_id", "subject_id"])
+
+    q = pick_weighted_question(dev, topic)
+    if q is None:
+        return _err(400, "Нет доступных вопросов")
+
+    token = new_question_token()
+    record_question_show(dev, q, token)
+
+    return JsonResponse(
+        {
+            "topic_id": q.topic_id,
+            "topic_name": q.topic.name if q.topic else None,
+            "question": _serialize_question(dev, q, token),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/questions/answer
+# ---------------------------------------------------------------------------
+@csrf_exempt
+@require_http_methods(["POST"])
+def api_questions_answer(request: HttpRequest) -> JsonResponse:
+    body = _json(request)
+    err = _require(body, "fingerprint")
+    if err:
+        return err
+
+    dev = _get_device(body["fingerprint"])
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    q: Optional[Question] = None
+    show: Optional[QuestionShow] = None
+
+    answer_token = body.get("answer_token") or ""
+    question_id = body.get("question_id")
+
+    if answer_token:
+        show = _find_show(dev, answer_token)
+        if show is not None:
+            q = Question.objects.filter(id=show.question_id).first()
+            if show.answered_at is not None:
+                next_data = _serialize_question(dev, q) if q else None
+                return JsonResponse(
+                    {
+                        "question_id": q.id if q else None,
+                        "is_correct": None,
+                        "correct_answer": q.correct_answer if q else None,
+                        "new_weight": device_weight(dev, q) if q else None,
+                        "already_answered": True,
+                        "next_question": next_data,
+                        "answer_result": {
+                            "unlocked_until": iso_utc(dev.unlocked_until),
+                            "added_minutes": 0,
+                        },
+                    }
+                )
+    elif question_id is not None:
+        q = Question.objects.filter(id=question_id).first()
+
+    if q is None:
+        return _err(404, "Вопрос не найден")
+
+    answer_text = body.get("answer_text", "") or ""
+
+    with transaction.atomic():
+        result = _apply_answer(dev, q, answer_text)
+
+        if show is not None:
+            show.answered_at = dt.datetime.now()
+            show.save(update_fields=["answered_at"])
+
+        next_question = pick_weighted_question(dev)
+        next_data = None
+        if next_question is not None:
+            next_token = new_question_token()
+            record_question_show(dev, next_question, next_token)
+            next_data = _serialize_question(dev, next_question, next_token)
+
+    return JsonResponse(
+        {
+            "question_id": q.id,
+            "is_correct": result["is_correct"],
+            "correct_answer": result["correct_answer"],
+            "new_weight": result["new_weight"],
+            "already_answered": False,
+            "next_question": next_data,
+            "answer_result": result,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/questions/sync
+# ---------------------------------------------------------------------------
+@csrf_exempt
+@require_http_methods(["POST"])
+def api_questions_sync(request: HttpRequest) -> JsonResponse:
+    body = _json(request)
+    err = _require(body, "fingerprint")
+    if err:
+        return err
+
+    dev = _get_device(body["fingerprint"])
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    items = body.get("items") or []
+
+    cleanup_old_shows()
+
+    results = []
+    added_minutes = 0
+
+    with transaction.atomic():
+        for item in items:
+            token = item.get("answer_token") or ""
+            item_qid = item.get("question_id")
+            answer_text = item.get("answer_text", "") or ""
+
+            show = _find_show(dev, token) if token else None
+
+            if show is None:
+                if item_qid is not None and not _has_recent_answer(dev, item_qid):
+                    q_remote = Question.objects.filter(id=item_qid).first()
+                    if q_remote is None:
+                        results.append({"answer_token": token, "status": "skipped"})
+                        continue
+                    show = record_question_show(dev, q_remote, token or new_question_token())
+                else:
+                    results.append({"answer_token": token, "status": "skipped"})
+                    continue
+
+            if show.answered_at is not None:
+                results.append(
+                    {"answer_token": show.answer_token or token, "status": "skipped"}
+                )
+                continue
+
+            q = Question.objects.filter(id=show.question_id).first()
+            if q is None:
+                results.append({"answer_token": token, "status": "skipped"})
+                continue
+
+            result = _apply_answer(dev, q, answer_text)
+            show.answered_at = dt.datetime.now()
+            show.save(update_fields=["answered_at"])
+
+            if result["is_correct"]:
+                added_minutes += result["added_minutes"]
+
+            results.append(
+                {
+                    "answer_token": show.answer_token or token,
+                    "status": "applied",
+                    "question_id": q.id,
+                    "is_correct": result["is_correct"],
+                    "correct_answer": result["correct_answer"],
+                    "new_weight": result["new_weight"],
+                }
+            )
+
+    return JsonResponse(
+        {
+            "applied": sum(1 for r in results if r["status"] == "applied"),
+            "skipped": sum(1 for r in results if r["status"] == "skipped"),
+            "added_minutes": added_minutes,
+            "unlocked_until": iso_utc(dev.unlocked_until),
+            "results": results,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/questions/cache
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET"])
+def api_questions_cache(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_device(fingerprint)
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    questions = Question.objects.filter(enabled=True)
+    payload = []
+    for q in questions:
+        payload.append(
+            {
+                "question_id": q.id,
+                "text": q.text,
+                "correct_answer": q.correct_answer,
+                "weight": device_weight(dev, q),
+                "minutes": access_minutes(dev, q),
+                "topic_name": q.topic.name if q.topic else None,
+            }
+        )
+
+    return JsonResponse(
+        {
+            "subject_id": dev.subject_id,
+            "topic_id": dev.topic_id,
+            "questions": payload,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/state
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET"])
+def api_state(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_device(fingerprint)
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    return JsonResponse(
+        {
+            "fingerprint": dev.fingerprint,
+            "name": dev.name,
+            "topic_id": dev.topic_id,
+            "topic_name": dev.topic.name if dev.topic else None,
+            "subject_name": dev.subject.name if dev.subject else None,
+            "unlocked": bool(
+                dev.unlocked_until and dev.unlocked_until > dt.datetime.now()
+            ),
+            "unlocked_until": iso_utc(dev.unlocked_until),
+        }
+    )

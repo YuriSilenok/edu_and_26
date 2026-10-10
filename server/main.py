@@ -2,11 +2,11 @@
 
 API:
   POST /api/register            — авторегистрация по отпечатку устройства
-  POST /api/questions/start     — получить вопросы активного списка ученика
+  POST /api/questions/start     — получить вопрос активного списка ученика
   POST /api/questions/answer    — ответить на вопрос
   GET  /api/state               — состояние устройства
 
-Админ-панель (веб): предметы, темы, вопросы.
+Админ-панель (веб): предметы, темы, вопросы, устройства, статистика.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from sqlalchemy import func as sqlfunc
 from sqlalchemy.orm import Session
 
 import database as dbmod
@@ -42,18 +43,16 @@ from database import (
     success_weight,
 )
 
-app = FastAPI(title="Тренажёр по математике", version="2.0")
+app = FastAPI(title="Тренажёр по математике", version="2.1")
 templates = Jinja2Templates(directory="templates")
+templates.env.globals["now"] = dt.datetime.now
 
 
+# ==========================================================================
+# Общие хелперы
+# ==========================================================================
 def access_minutes(db: Session, device: Device, q: Question) -> int:
-    """Сколько минут доступа добавляет верный ответ на этот вопрос.
-
-    Раньше время было фиксированным (+5 минут за любой ответ). Теперь награда
-    привязана к персональному весу вопроса ДЛЯ ЭТОГО устройства на момент
-    верного ответа: чем выше вес, тем больше минут (и тем реже вопрос
-    встречается). Используется и в API, и в офлайн-режиме.
-    """
+    """Сколько минут доступа добавляет верный ответ на этот вопрос."""
     if q is None:
         return 0
     w = device_weight(db, device, q)
@@ -61,25 +60,14 @@ def access_minutes(db: Session, device: Device, q: Question) -> int:
 
 
 def _iso_utc(value: Optional[dt.datetime]) -> Optional[str]:
-    """Сериализует момент времени в ISO-8601 с явным часовым поясом UTC.
-
-    Значение в БД хранится как «наивное» локальное время сервера. Если отдать
-    его без зоны (как делал ``.isoformat()``), клиент в другом часовом поясе
-    (напр., эмулятор в Asia/Shanghai vs сервер в UTC+3) трактует его как своё
-    локальное время и считает, что доступ уже истёк. Поэтому приводим к UTC
-    и добавляем суффикс ``+00:00``.
-    """
+    """Сериализует момент времени в ISO-8601 с явным часовым поясом UTC."""
     if value is None:
         return None
     if value.tzinfo is None:
-        # naive -> привязываем локальную зону сервера, затем переводим в UTC
         value = value.astimezone()
     return value.astimezone(dt.timezone.utc).isoformat()
 
 
-# --------------------------------------------------------------------------
-# Зависимости
-# --------------------------------------------------------------------------
 def get_db():
     db = dbmod.SessionLocal()
     try:
@@ -93,6 +81,58 @@ def get_device(db: Session, fingerprint: str) -> Device:
     if dev is None:
         raise HTTPException(status_code=404, detail="Устройство не зарегистрировано")
     return dev
+
+
+def compute_stats(db: Session) -> dict:
+    """Общая статистика для дашборда и страницы /admin/stats."""
+    now = dt.datetime.now()
+    c24 = now - dt.timedelta(hours=24)
+    c7d = now - dt.timedelta(days=7)
+
+    total_subjects = db.query(Subject).count()
+    total_topics = db.query(Topic).count()
+    total_questions = db.query(Question).count()
+    enabled_questions = db.query(Question).filter(Question.enabled.is_(True)).count()
+    total_devices = db.query(Device).count()
+    active_devices = (
+        db.query(Device).filter(Device.unlocked_until > now).count()
+    )
+    total_shows = db.query(QuestionShow).count()
+    answered_shows = (
+        db.query(QuestionShow).filter(QuestionShow.answered_at.isnot(None)).count()
+    )
+    total_weights = db.query(DeviceWeight).count()
+    shows_24h = db.query(QuestionShow).filter(QuestionShow.shown_at >= c24).count()
+    answers_24h = (
+        db.query(QuestionShow).filter(QuestionShow.answered_at >= c24).count()
+    )
+    shows_7d = db.query(QuestionShow).filter(QuestionShow.shown_at >= c7d).count()
+    answers_7d = (
+        db.query(QuestionShow).filter(QuestionShow.answered_at >= c7d).count()
+    )
+
+    avg_w = db.query(sqlfunc.avg(DeviceWeight.weight)).scalar()
+    avg_w = round(float(avg_w), 2) if avg_w is not None else float(DEFAULT_WEIGHT)
+
+    answer_rate = round(100.0 * answered_shows / total_shows, 1) if total_shows else 0.0
+
+    return {
+        "total_subjects": total_subjects,
+        "total_topics": total_topics,
+        "total_questions": total_questions,
+        "enabled_questions": enabled_questions,
+        "total_devices": total_devices,
+        "active_devices": active_devices,
+        "total_shows": total_shows,
+        "answered_shows": answered_shows,
+        "total_weights": total_weights,
+        "shows_24h": shows_24h,
+        "answers_24h": answers_24h,
+        "shows_7d": shows_7d,
+        "answers_7d": answers_7d,
+        "avg_weight": avg_w,
+        "answer_rate": answer_rate,
+    }
 
 
 # --------------------------------------------------------------------------
@@ -148,7 +188,6 @@ def default_topic(db: Session) -> Optional[Topic]:
 # --------------------------------------------------------------------------
 @app.post("/api/register")
 def register(body: RegisterIn, db: Session = Depends(get_db)):
-    """Авторегистрация устройства по отпечатку (hash от ANDROID_ID)."""
     fingerprint = device_fingerprint(body.android_id)
     dev = db.query(Device).filter_by(fingerprint=fingerprint).first()
     if dev is None:
@@ -178,7 +217,6 @@ def serialize_question(db: Session, device: Device, q: Question, token: str = ""
         "question_id": q.id,
         "text": q.text,
         "weight": per_w,
-        # Сколько минут доступа принесёт верный ответ на этот вопрос
         "minutes": max(1, per_w),
         "answer_token": token,
     }
@@ -186,11 +224,6 @@ def serialize_question(db: Session, device: Device, q: Question, token: str = ""
 
 @app.post("/api/questions/start")
 def questions_start(body: QuestionStartIn, db: Session = Depends(get_db)):
-    """Начать тренировку: вернуть один вопрос, выбранный по весам.
-
-    Вопрос выбирается случайно из всех включённых вопросов предмета по весам
-    (как random.choices), но не чаще одного раза в 24 часа на устройство.
-    """
     dev = get_device(db, body.fingerprint)
     topic = db.query(Topic).get(dev.topic_id) if dev.topic_id else None
     if topic is None or not topic.enabled:
@@ -205,7 +238,6 @@ def questions_start(body: QuestionStartIn, db: Session = Depends(get_db)):
     if q is None:
         raise HTTPException(status_code=400, detail="Нет доступных вопросов")
 
-    # Регистрируем показ — отсюда и начинается отсчёт 24 часов для этого вопроса
     token = str(uuid.uuid4())
     record_question_show(db, dev, q, token)
     db.commit()
@@ -218,8 +250,11 @@ def questions_start(body: QuestionStartIn, db: Session = Depends(get_db)):
 
 
 def _extend_unlock(db: Session, dev: Device, minutes: int) -> None:
-    """Продлевает доступ на `minutes` минут (от текущего момента или от конца таймера)."""
-    base = dev.unlocked_until if dev.unlocked_until and dev.unlocked_until > dt.datetime.now() else dt.datetime.now()
+    base = (
+        dev.unlocked_until
+        if dev.unlocked_until and dev.unlocked_until > dt.datetime.now()
+        else dt.datetime.now()
+    )
     dev.unlocked_until = base + dt.timedelta(minutes=minutes)
 
 
@@ -232,7 +267,6 @@ def _find_show(db: Session, dev: Device, token: str) -> Optional[QuestionShow]:
 
 
 def _has_recent_answer(db: Session, dev: Device, question_id: int, days: int = 7) -> bool:
-    """Показ вопроса, отвеченный за последние `days` дней (защита от дублей)."""
     cutoff = dt.datetime.now() - dt.timedelta(days=days)
     return (
         db.query(QuestionShow)
@@ -252,17 +286,11 @@ def _is_answered(show: QuestionShow) -> bool:
 
 
 def apply_answer(db: Session, dev: Device, q: Question, answer_text: str):
-    """Применяет ответ: обновляет персональный вес устройства, при верном
-    ответе продлевает доступ. Возвращает dict с результатом.
-    """
     correct = normalize_math_answer(answer_text) == normalize_math_answer(q.correct_answer)
-
-    # Текущий персональный вес вопроса ДЛЯ ЭТОГО устройства (до ответа)
     cur = device_weight(db, dev, q)
 
     minutes = 0
     if correct:
-        # Награда за верный ответ: вес вопроса ДО ответа (целое число минут).
         minutes = access_minutes(db, dev, q)
         set_device_weight(db, dev, q, success_weight(cur))
         _extend_unlock(db, dev, minutes)
@@ -270,8 +298,6 @@ def apply_answer(db: Session, dev: Device, q: Question, answer_text: str):
         set_device_weight(db, dev, q, failure_weight(cur))
 
     db.commit()
-
-    # Персональный вес после обновления
     new_w = device_weight(db, dev, q)
 
     return {
@@ -285,14 +311,6 @@ def apply_answer(db: Session, dev: Device, q: Question, answer_text: str):
 
 @app.post("/api/questions/answer")
 def questions_answer(body: AnswerIn, db: Session = Depends(get_db)):
-    """Ответ на вопрос.
-
-    Новый поток: устройство получает вопрос через start (или через next_question)
-    вместе с уникальным answer_token. При ответе клиент присылает token —
-    сервер применяет ответ ровно один раз (идемпотентно). Для обратной
-    совместимости можно прислать только question_id (без токена) — тогда ответ
-    применяется как раньше.
-    """
     dev = get_device(db, body.fingerprint)
 
     q = None
@@ -302,7 +320,6 @@ def questions_answer(body: AnswerIn, db: Session = Depends(get_db)):
         show = _find_show(db, dev, body.answer_token)
         if show is not None:
             q = db.query(Question).get(show.question_id)
-            # Повторная отправка одного и того же токена — игнорируем (идемпотентность)
             if _is_answered(show):
                 next_data = serialize_question(db, dev, q) if q else None
                 return {
@@ -319,8 +336,6 @@ def questions_answer(body: AnswerIn, db: Session = Depends(get_db)):
                 }
     elif body.question_id is not None:
         q = db.query(Question).get(body.question_id)
-        # Без токена — отвечаем на вопрос (обратная совместимость)
-        pass
 
     if q is None:
         raise HTTPException(status_code=404, detail="Вопрос не найден")
@@ -331,7 +346,6 @@ def questions_answer(body: AnswerIn, db: Session = Depends(get_db)):
         show.answered_at = dt.datetime.now()
         db.commit()
 
-    # Следующий вопрос (по весам, не чаще 24ч)
     next_question = pick_weighted_question(db, dev)
     next_data = None
     if next_question is not None:
@@ -353,12 +367,6 @@ def questions_answer(body: AnswerIn, db: Session = Depends(get_db)):
 
 @app.post("/api/questions/sync")
 def questions_sync(body: SyncIn, db: Session = Depends(get_db)):
-    """Синхронизация офлайн-ответов с устройства.
-
-    Принимает пачку ответов, каждый — с уникальным answer_token. Ответы
-    применяются идемпотентно: один показ учитывается только один раз.
-    Корректные ответы продлевают доступ, как если бы ребёнок отвечал онлайн.
-    """
     dev = get_device(db, body.fingerprint)
     cleanup_old_shows(db)
     results = []
@@ -367,23 +375,26 @@ def questions_sync(body: SyncIn, db: Session = Depends(get_db)):
     for item in body.items:
         show = _find_show(db, dev, item.answer_token) if item.answer_token else None
         if show is None:
-            # Токен неизвестен (офлайн-ответ вне сервера). Если клиент прислал
-            # question_id — регистрируем показ и применяем ответ ровно один раз.
             if item.question_id is not None and not _has_recent_answer(db, dev, item.question_id):
                 q_remote = db.query(Question).get(item.question_id)
                 if q_remote is None:
-                    # Вопрос не существует (например, удалён из базы) — пропускаем
                     results.append({"answer_token": item.answer_token or "", "status": "skipped"})
                     continue
-                show = record_question_show(db, dev, q_remote, item.answer_token or str(uuid.uuid4()))
+                show = record_question_show(
+                    db, dev, q_remote, item.answer_token or str(uuid.uuid4())
+                )
                 db.commit()
             else:
                 results.append({"answer_token": item.answer_token or "", "status": "skipped"})
                 continue
 
         if _is_answered(show):
-            # уже обработан (повторная отправка)
-            results.append({"answer_token": item.answer_token or str(show.answer_token), "status": "skipped"})
+            results.append(
+                {
+                    "answer_token": item.answer_token or str(show.answer_token),
+                    "status": "skipped",
+                }
+            )
             continue
 
         q = db.query(Question).get(show.question_id)
@@ -419,12 +430,6 @@ def questions_sync(body: SyncIn, db: Session = Depends(get_db)):
 
 @app.get("/api/questions/cache")
 def questions_cache(fingerprint: str, db: Session = Depends(get_db)):
-    """Полный список вопросов для офлайн-кэширования на устройстве.
-
-    Включает correct_answer — это сознательный компромисс (вариант Б): без него
-    устройство не сможет проверять ответы офлайн. Кэш обновляется при каждом
-    подключении к серверу.
-    """
     dev = get_device(db, fingerprint)
     questions = db.query(Question).filter(Question.enabled.is_(True)).all()
     return {
@@ -456,21 +461,117 @@ def state(fingerprint: str, db: Session = Depends(get_db)):
         "unlocked": bool(dev.unlocked_until and dev.unlocked_until > dt.datetime.now()),
         "unlocked_until": _iso_utc(dev.unlocked_until),
     }
-# --------------------------------------------------------------------------
-# Админ-панель (веб)
-# --------------------------------------------------------------------------
+
+
+# ==========================================================================
+# Админ-панель
+# ==========================================================================
+def _all_subjects(db: Session):
+    return db.query(Subject).order_by(Subject.order_index).all()
+
+
 @app.get("/admin", response_class=HTMLResponse)
 def admin_index(request: Request, db: Session = Depends(get_db)):
-    """Главная админки: список предметов, тем, последних устройств."""
-    subjects = db.query(Subject).order_by(Subject.order_index).all()
-    devices = db.query(Device).order_by(Device.id.desc()).limit(50).all()
+    """Дашборд: ключевые метрики + последние устройства."""
+    subjects = _all_subjects(db)
+    stats = compute_stats(db)
+    recent_devices = db.query(Device).order_by(Device.id.desc()).limit(10).all()
+    recent_topics = (
+        db.query(Topic).order_by(Topic.subject_id, Topic.order_index).limit(20).all()
+    )
+    return templates.TemplateResponse(
+        "admin.html",
+        {
+            "request": request,
+            "subjects": subjects,
+            "active_tab": "dashboard",
+            "stats": stats,
+            "recent_devices": recent_devices,
+            "recent_topics": recent_topics,
+        },
+    )
+
+
+@app.get("/admin/devices", response_class=HTMLResponse)
+def admin_devices(request: Request, db: Session = Depends(get_db)):
+    subjects = _all_subjects(db)
+    devices = db.query(Device).order_by(Device.id.desc()).all()
     return templates.TemplateResponse(
         "admin.html",
         {
             "request": request,
             "subjects": subjects,
             "devices": devices,
-            "active_tab": "overview",
+            "active_tab": "devices",
+        },
+    )
+
+
+@app.get("/admin/stats", response_class=HTMLResponse)
+def admin_stats(request: Request, db: Session = Depends(get_db)):
+    subjects = _all_subjects(db)
+    stats = compute_stats(db)
+
+    topics_stats = []
+    for t in db.query(Topic).order_by(Topic.subject_id, Topic.order_index).all():
+        q_count = db.query(Question).filter(Question.topic_id == t.id).count()
+        topics_stats.append(
+            {
+                "id": t.id,
+                "name": t.name,
+                "subject": t.subject.name if t.subject else "—",
+                "subject_id": t.subject_id,
+                "questions": q_count,
+                "enabled": t.enabled,
+            }
+        )
+
+    devices_stats = []
+    for d in db.query(Device).order_by(Device.id.desc()).limit(20).all():
+        shows = db.query(QuestionShow).filter(QuestionShow.device_id == d.id).count()
+        answers = (
+            db.query(QuestionShow)
+            .filter(
+                QuestionShow.device_id == d.id,
+                QuestionShow.answered_at.isnot(None),
+            )
+            .count()
+        )
+        devices_stats.append(
+            {
+                "id": d.id,
+                "name": d.name or "—",
+                "fingerprint": d.fingerprint[:12],
+                "subject": d.subject.name if d.subject else "—",
+                "topic": d.topic.name if d.topic else "—",
+                "shows": shows,
+                "answers": answers,
+                "weights": len(d.weights),
+                "unlocked": bool(
+                    d.unlocked_until and d.unlocked_until > dt.datetime.now()
+                ),
+            }
+        )
+
+    recent_shows = (
+        db.query(QuestionShow, Device, Question)
+        .join(Device, QuestionShow.device_id == Device.id)
+        .join(Question, QuestionShow.question_id == Question.id)
+        .order_by(QuestionShow.shown_at.desc())
+        .limit(30)
+        .all()
+    )
+
+    return templates.TemplateResponse(
+        "admin.html",
+        {
+            "request": request,
+            "subjects": subjects,
+            "active_tab": "stats",
+            "stats": stats,
+            "topics_stats": topics_stats,
+            "devices_stats": devices_stats,
+            "recent_shows": recent_shows,
         },
     )
 
@@ -480,7 +581,7 @@ def admin_topics(subject_id: int, request: Request, db: Session = Depends(get_db
     subject = db.query(Subject).get(subject_id)
     if not subject:
         raise HTTPException(status_code=404)
-    subjects = db.query(Subject).order_by(Subject.order_index).all()
+    subjects = _all_subjects(db)
     return templates.TemplateResponse(
         "admin.html",
         {
@@ -497,18 +598,22 @@ def admin_questions(topic_id: int, request: Request, db: Session = Depends(get_d
     topic = db.query(Topic).get(topic_id)
     if not topic:
         raise HTTPException(status_code=404)
-    subjects = db.query(Subject).order_by(Subject.order_index).all()
+    subjects = _all_subjects(db)
     return templates.TemplateResponse(
         "admin.html",
         {
             "request": request,
             "subjects": subjects,
             "active_topic": topic,
+            "active_subject": topic.subject,
             "active_tab": "questions",
         },
     )
 
 
+# --------------------------------------------------------------------------
+# Subject CRUD
+# --------------------------------------------------------------------------
 @app.post("/admin/subjects/add")
 def admin_subject_add(
     name: str = ..., order_index: int = 0, db: Session = Depends(get_db)
@@ -519,33 +624,156 @@ def admin_subject_add(
     return RedirectResponse(url="/admin", status_code=303)
 
 
+@app.post("/admin/subjects/{sid}/edit")
+def admin_subject_edit(
+    sid: int, name: str = ..., order_index: int = 0, db: Session = Depends(get_db)
+):
+    s = db.query(Subject).get(sid)
+    if s:
+        s.name = name
+        s.order_index = order_index
+        db.commit()
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+@app.post("/admin/subjects/{sid}/delete")
+def admin_subject_delete(sid: int, db: Session = Depends(get_db)):
+    s = db.query(Subject).get(sid)
+    if s:
+        db.query(Device).filter(Device.subject_id == sid).update(
+            {"subject_id": None, "topic_id": None}, synchronize_session=False
+        )
+        topic_ids = [t.id for t in s.topics]
+        if topic_ids:
+            q_ids = [
+                qid
+                for (qid,) in db.query(Question.id)
+                .filter(Question.topic_id.in_(topic_ids))
+                .all()
+            ]
+            if q_ids:
+                db.query(DeviceWeight).filter(
+                    DeviceWeight.question_id.in_(q_ids)
+                ).delete(synchronize_session=False)
+                db.query(QuestionShow).filter(
+                    QuestionShow.question_id.in_(q_ids)
+                ).delete(synchronize_session=False)
+                db.query(Question).filter(Question.id.in_(q_ids)).delete(
+                    synchronize_session=False
+                )
+        for t in list(s.topics):
+            db.delete(t)
+        db.delete(s)
+        db.commit()
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+# --------------------------------------------------------------------------
+# Topic CRUD
+# --------------------------------------------------------------------------
 @app.post("/admin/topics/add")
 def admin_topic_add(
-    subject_id: int, name: str = ..., order_index: int = 0, db: Session = Depends(get_db)
+    subject_id: int,
+    name: str = ...,
+    order_index: int = 0,
+    enabled: int = 1,
+    db: Session = Depends(get_db),
 ):
-    topic = Topic(subject_id=subject_id, name=name, order_index=order_index, enabled=True)
+    topic = Topic(
+        subject_id=subject_id,
+        name=name,
+        order_index=order_index,
+        enabled=bool(enabled),
+    )
     db.add(topic)
     db.commit()
     return RedirectResponse(url=f"/admin/topics/{subject_id}", status_code=303)
 
 
+@app.post("/admin/topics/{tid}/edit")
+def admin_topic_edit(
+    tid: int,
+    name: str = ...,
+    order_index: int = 0,
+    enabled: int = 1,
+    db: Session = Depends(get_db),
+):
+    t = db.query(Topic).get(tid)
+    if t:
+        t.name = name
+        t.order_index = order_index
+        t.enabled = bool(enabled)
+        db.commit()
+        return RedirectResponse(url=f"/admin/topics/{t.subject_id}", status_code=303)
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+@app.post("/admin/topics/{tid}/delete")
+def admin_topic_delete(tid: int, db: Session = Depends(get_db)):
+    t = db.query(Topic).get(tid)
+    if t:
+        sid = t.subject_id
+        db.query(Device).filter(Device.topic_id == tid).update(
+            {"topic_id": None}, synchronize_session=False
+        )
+        q_ids = [
+            qid
+            for (qid,) in db.query(Question.id).filter(Question.topic_id == tid).all()
+        ]
+        if q_ids:
+            db.query(DeviceWeight).filter(
+                DeviceWeight.question_id.in_(q_ids)
+            ).delete(synchronize_session=False)
+            db.query(QuestionShow).filter(
+                QuestionShow.question_id.in_(q_ids)
+            ).delete(synchronize_session=False)
+            db.query(Question).filter(Question.id.in_(q_ids)).delete(
+                synchronize_session=False
+            )
+        db.delete(t)
+        db.commit()
+        return RedirectResponse(url=f"/admin/topics/{sid}", status_code=303)
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+# --------------------------------------------------------------------------
+# Question CRUD
+# --------------------------------------------------------------------------
 @app.post("/admin/questions/add")
 def admin_question_add(
     topic_id: int,
     text: str = ...,
     correct_answer: str = ...,
-    enabled: bool = True,
+    enabled: int = 1,
     db: Session = Depends(get_db),
 ):
     q = Question(
         topic_id=topic_id,
         text=text,
         correct_answer=correct_answer,
-        enabled=enabled,
+        enabled=bool(enabled),
     )
     db.add(q)
     db.commit()
     return RedirectResponse(url=f"/admin/questions/{topic_id}", status_code=303)
+
+
+@app.post("/admin/questions/{qid}/edit")
+def admin_question_edit(
+    qid: int,
+    text: str = ...,
+    correct_answer: str = ...,
+    enabled: int = 1,
+    db: Session = Depends(get_db),
+):
+    q = db.query(Question).get(qid)
+    if q:
+        q.text = text
+        q.correct_answer = correct_answer
+        q.enabled = bool(enabled)
+        db.commit()
+        return RedirectResponse(url=f"/admin/questions/{q.topic_id}", status_code=303)
+    return RedirectResponse(url="/admin", status_code=303)
 
 
 @app.post("/admin/questions/{qid}/set-enabled/{value}")
@@ -563,8 +791,9 @@ def admin_question_set_enabled(qid: int, value: int, db: Session = Depends(get_d
 def admin_question_reset_weight(qid: int, db: Session = Depends(get_db)):
     q = db.query(Question).get(qid)
     if q:
-        # Вес персональный (на устройство): сбрасываем его для всех устройств.
-        db.query(DeviceWeight).filter(DeviceWeight.question_id == qid).delete(synchronize_session=False)
+        db.query(DeviceWeight).filter(DeviceWeight.question_id == qid).delete(
+            synchronize_session=False
+        )
         topic_id = q.topic_id
         db.commit()
         return RedirectResponse(url=f"/admin/questions/{topic_id}", status_code=303)
@@ -576,42 +805,82 @@ def admin_question_delete(qid: int, db: Session = Depends(get_db)):
     q = db.query(Question).get(qid)
     if q:
         topic_id = q.topic_id
+        db.query(DeviceWeight).filter(DeviceWeight.question_id == qid).delete(
+            synchronize_session=False
+        )
+        db.query(QuestionShow).filter(QuestionShow.question_id == qid).delete(
+            synchronize_session=False
+        )
         db.delete(q)
         db.commit()
         return RedirectResponse(url=f"/admin/questions/{topic_id}", status_code=303)
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@app.post("/admin/topics/{tid}/delete")
-def admin_topic_delete(tid: int, db: Session = Depends(get_db)):
-    t = db.query(Topic).get(tid)
-    if t:
-        sid = t.subject_id
-        db.delete(t)
+# --------------------------------------------------------------------------
+# Device CRUD
+# --------------------------------------------------------------------------
+@app.post("/admin/devices/{did}/edit")
+def admin_device_edit(
+    did: int,
+    name: str = "",
+    subject_id: Optional[int] = None,
+    topic_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    dev = db.query(Device).get(did)
+    if dev:
+        dev.name = name or ""
+        if topic_id:
+            t = db.query(Topic).get(topic_id)
+            if t:
+                dev.topic_id = t.id
+                dev.subject_id = t.subject_id
+        elif subject_id:
+            dev.subject_id = subject_id
         db.commit()
-        return RedirectResponse(url=f"/admin/topics/{sid}", status_code=303)
-    return RedirectResponse(url="/admin", status_code=303)
+        return RedirectResponse(url=f"/admin/devices/{did}/weights", status_code=303)
+    return RedirectResponse(url="/admin/devices", status_code=303)
 
 
-@app.post("/admin/subjects/{sid}/delete")
-def admin_subject_delete(sid: int, db: Session = Depends(get_db)):
-    s = db.query(Subject).get(sid)
-    if s:
-        db.delete(s)
+@app.post("/admin/devices/{did}/reset")
+def admin_device_reset(did: int, db: Session = Depends(get_db)):
+    dev = db.query(Device).get(did)
+    if dev:
+        topic = default_topic(db)
+        dev.topic_id = topic.id if topic else None
+        dev.subject_id = topic.subject_id if topic else None
+        dev.unlocked_until = None
+        reset_device_weights(db, dev)
         db.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+    return RedirectResponse(url="/admin/devices", status_code=303)
 
 
+@app.post("/admin/devices/{did}/delete")
+def admin_device_delete(did: int, db: Session = Depends(get_db)):
+    dev = db.query(Device).get(did)
+    if dev:
+        db.query(DeviceWeight).filter(DeviceWeight.device_id == did).delete(
+            synchronize_session=False
+        )
+        db.query(QuestionShow).filter(QuestionShow.device_id == did).delete(
+            synchronize_session=False
+        )
+        db.delete(dev)
+        db.commit()
+    return RedirectResponse(url="/admin/devices", status_code=303)
+
+
+# --------------------------------------------------------------------------
+# DeviceWeight CRUD
+# --------------------------------------------------------------------------
 @app.get("/admin/devices/{device_id}/weights", response_class=HTMLResponse)
 def admin_device_weights(device_id: int, request: Request, db: Session = Depends(get_db)):
-    """Детальная страница устройства: персональные веса всех вопросов."""
     dev = db.query(Device).get(device_id)
     if not dev:
         raise HTTPException(status_code=404)
-    subjects = db.query(Subject).order_by(Subject.order_index).all()
+    subjects = _all_subjects(db)
 
-    # Все включённые вопросы предмета устройства (плюс вопросы его темы,
-    # даже если тема выключена — админ должен видеть полную картину).
     topic_ids = [t.id for t in (dev.subject.topics if dev.subject else [])]
     questions = (
         db.query(Question)
@@ -622,7 +891,6 @@ def admin_device_weights(device_id: int, request: Request, db: Session = Depends
         else []
     )
 
-    # Персональные веса: актуальное значение через device_weight() (по умолчанию 5).
     rows = [
         {
             "id": q.id,
@@ -630,6 +898,8 @@ def admin_device_weights(device_id: int, request: Request, db: Session = Depends
             "correct_answer": q.correct_answer,
             "enabled": q.enabled,
             "weight": device_weight(db, dev, q),
+            "topic_id": q.topic_id,
+            "topic_name": q.topic.name if q.topic else None,
         }
         for q in questions
     ]
@@ -646,27 +916,22 @@ def admin_device_weights(device_id: int, request: Request, db: Session = Depends
     )
 
 
-@app.post("/admin/devices/{did}/reset")
-def admin_device_reset(did: int, db: Session = Depends(get_db)):
-    """Сброс ученика на самую первую тему (и его персональных весов)."""
+@app.post("/admin/devices/{did}/weights/{qid}/set")
+def admin_device_question_weight_set(
+    did: int, qid: int, weight: int = DEFAULT_WEIGHT, db: Session = Depends(get_db)
+):
     dev = db.query(Device).get(did)
-    if dev:
-        topic = default_topic(db)
-        dev.topic_id = topic.id if topic else None
-        dev.subject_id = topic.subject_id if topic else None
-        dev.unlocked_until = None
-        # Персональные веса тоже обнуляем — ученик начинает «с чистого листа».
-        reset_device_weights(db, dev)
+    q = db.query(Question).get(qid)
+    if dev and q:
+        set_device_weight(db, dev, q, weight)
         db.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+    return RedirectResponse(url=f"/admin/devices/{did}/weights", status_code=303)
 
 
 @app.post("/admin/devices/{did}/weights/{qid}/reset")
 def admin_device_question_weight_reset(did: int, qid: int, db: Session = Depends(get_db)):
-    """Сброс персонального веса одного вопроса для конкретного устройства."""
     dev = db.query(Device).get(did)
     if dev:
-        # Удаляем запись (device_id, question_id) — вес вернётся к DEFAULT_WEIGHT.
         db.query(DeviceWeight).filter(
             DeviceWeight.device_id == did,
             DeviceWeight.question_id == qid,
@@ -674,6 +939,19 @@ def admin_device_question_weight_reset(did: int, qid: int, db: Session = Depends
         db.commit()
         return RedirectResponse(url=f"/admin/devices/{did}/weights", status_code=303)
     return RedirectResponse(url="/admin", status_code=303)
+
+
+# --------------------------------------------------------------------------
+# QuestionShow (bulk admin)
+# --------------------------------------------------------------------------
+@app.post("/admin/shows/cleanup")
+def admin_shows_cleanup(days: int = 30, db: Session = Depends(get_db)):
+    cutoff = dt.datetime.now() - dt.timedelta(days=days)
+    db.query(QuestionShow).filter(QuestionShow.shown_at < cutoff).delete(
+        synchronize_session=False
+    )
+    db.commit()
+    return RedirectResponse(url="/admin/stats", status_code=303)
 
 
 @app.on_event("startup")
