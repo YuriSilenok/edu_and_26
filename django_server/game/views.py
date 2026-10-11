@@ -31,7 +31,9 @@ from .logic import (
 )
 from .models import (
     DEFAULT_WEIGHT,
+    MIN_WEIGHT,
     Device,
+    DeviceWeight,
     Question,
     QuestionShow,
     Topic,
@@ -353,6 +355,22 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # GET /api/questions/cache
+#
+# Постраничная отдача кэша вопросов. Поддерживает:
+#   ?fingerprint=...            — обязательно
+#   ?meta_only=1                — вернуть только {total, version}; используется
+#                                 клиентом для проверки «изменилось ли что-то»
+#                                 перед полной перекачкой кэша
+#   ?offset=0&limit=500         — параметры страницы (limit ≤ 1000)
+#
+# Формат ответа страницы:
+#   { subject_id, topic_id, total, version, offset, limit,
+#     next_offset,   # null — если это последняя страница
+#     questions: [ ... ] }
+#
+# Отдаются ТОЛЬКО включённые вопросы текущего предмета устройства
+# (dev.subject_id). Раньше сюда попадали вопросы всех предметов — с 9000
+# вопросов это стало отдельной проблемой.
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_questions_cache(request: HttpRequest) -> JsonResponse:
@@ -364,52 +382,84 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
     if dev is None:
         return _err(404, "Устройство не зарегистрировано")
 
-    questions = Question.objects.filter(enabled=True)
+    if dev.subject_id:
+        base_qs = Question.objects.filter(
+            enabled=True, topic__subject_id=dev.subject_id
+        )
+    else:
+        base_qs = Question.objects.none()
+
+    total = base_qs.count()
+    max_id = base_qs.aggregate(m=Max("id"))["m"] or 0
+    version = f"{total}:{max_id}"
+
+    meta_only = (request.GET.get("meta_only") or "").lower() in ("1", "true", "yes")
+    if meta_only:
+        return JsonResponse(
+            {
+                "subject_id": dev.subject_id,
+                "topic_id": dev.topic_id,
+                "total": total,
+                "version": version,
+            }
+        )
+
+    # Параметры пагинации (с разумными границами)
+    try:
+        offset = int(request.GET.get("offset", "0"))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        limit = int(request.GET.get("limit", "500"))
+    except (TypeError, ValueError):
+        limit = 500
+    if offset < 0:
+        offset = 0
+    if limit <= 0:
+        limit = 500
+    if limit > 1000:
+        limit = 1000
+
+    page = list(base_qs.order_by("id")[offset:offset + limit])
+
+    # Один запрос за весами вместо N запросов device_weight() на каждый вопрос.
+    q_ids = [q.id for q in page]
+    weight_map = {}
+    if q_ids:
+        weight_map = {
+            r.question_id: max(int(r.weight), MIN_WEIGHT)
+            for r in DeviceWeight.objects.filter(
+                device_id=dev.id, question_id__in=q_ids
+            )
+        }
+
     payload = []
-    for q in questions:
+    for q in page:
+        w = weight_map.get(q.id, DEFAULT_WEIGHT)
         payload.append(
             {
                 "question_id": q.id,
                 "text": q.text,
                 "correct_answer": q.correct_answer,
-                "weight": device_weight(dev, q),
-                "minutes": access_minutes(dev, q),
+                "weight": w,
+                "minutes": max(1, w),
                 "topic_name": q.topic.name if q.topic else None,
             }
         )
+
+    next_offset = offset + len(page)
+    if next_offset >= total:
+        next_offset = None  # последняя страница
 
     return JsonResponse(
         {
             "subject_id": dev.subject_id,
             "topic_id": dev.topic_id,
+            "total": total,
+            "version": version,
+            "offset": offset,
+            "limit": limit,
+            "next_offset": next_offset,
             "questions": payload,
-        }
-    )
-
-
-# ---------------------------------------------------------------------------
-# GET /api/state
-# ---------------------------------------------------------------------------
-@require_http_methods(["GET"])
-def api_state(request: HttpRequest) -> JsonResponse:
-    fingerprint = request.GET.get("fingerprint")
-    if not fingerprint:
-        return _err(422, "field required: fingerprint")
-
-    dev = _get_device(fingerprint)
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
-
-    return JsonResponse(
-        {
-            "fingerprint": dev.fingerprint,
-            "name": dev.name,
-            "topic_id": dev.topic_id,
-            "topic_name": dev.topic.name if dev.topic else None,
-            "subject_name": dev.subject.name if dev.subject else None,
-            "unlocked": bool(
-                dev.unlocked_until and dev.unlocked_until > dt.datetime.now()
-            ),
-            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
