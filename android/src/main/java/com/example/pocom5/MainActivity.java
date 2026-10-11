@@ -518,14 +518,14 @@ public class MainActivity extends Activity {
     }
 
     private void applyLocalStateAndShow() {
-        long local = LocalUnlock.get(this);
-        if (local > unlockUntil) unlockUntil = local;
-        if (unlockUntil > 0) {
-            AccessState.setUnlockUntil(this, unlockUntil);
-        }
+        // Таймер считаем ТОЛЬКО локально. Если данных нет — 0.
+        unlockUntil = LocalUnlock.get(this);
+        AccessState.setUnlockUntil(this, unlockUntil);   // для MonitorService
         MonitorService.start(this);
         applyAccessScreen();
         maybeAutoStartQuiz();
+        // Если таймер уже 0 — самое время отправить веса на сервер.
+        QuestionStore.maybePushWeightsOnZero(this);
     }
 
     private void applyAccessScreen() {
@@ -573,24 +573,10 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    QuestionStore.syncPending(MainActivity.this, fingerprint, true);
-                } catch (Exception ignored) { }
-
+                // Только обновление кэша вопросов (и подмешивание серверных весов).
+                // Никаких запросов, влияющих на таймер.
                 try {
                     QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
-                } catch (Exception ignored) { }
-
-                try {
-                    JSONObject st = Server.get("/api/state?fingerprint=" + fingerprint);
-                    long until = QuestionStore.toMillis(st.optString("unlocked_until", ""));
-                    if (until > unlockUntil) {
-                        unlockUntil = until;
-                        AccessState.setUnlockUntil(MainActivity.this, until);
-                        runOnUiThread(new Runnable() {
-                            public void run() { updateUnlockTimerUi(); }
-                        });
-                    }
                 } catch (Exception ignored) { }
             }
         }).start();
@@ -606,22 +592,23 @@ public class MainActivity extends Activity {
                 if (!lockedScreenBuilt) {
                     root.removeAllViews();
                     tvUnlock = makeUnlockTimerLabel();
+                    tvUnlock.setTextSize(28);
                     updateUnlockTimerUi();
                     root.addView(tvUnlock);
-                    root.addView(makeSpace(8));
+                    root.addView(makeSpace(16));
 
-                    tvLockedTitle = makeText("Телефон заблокирован", 30, COLOR_TEXT, true);
-                    tvLockedSub = makeText("Чтобы получить доступ,\nреши примеры без ошибок!", 20, COLOR_SUB, false);
+                    tvLockedSub = makeText(
+                            "Чтобы получить доступ,\nреши примеры без ошибок!",
+                            20, COLOR_SUB, false);
+                    tvLockedSub.setGravity(android.view.Gravity.CENTER);
+
                     btnStartQuiz = makeButton("Начать занятия");
                     btnStartQuiz.setOnClickListener(new View.OnClickListener() {
                         public void onClick(View v) {
-                            if (onUnlockedScreen) startQuestions(true);
-                            else startQuestions(false);
+                            startQuestions(false);
                         }
                     });
 
-                    root.addView(tvLockedTitle);
-                    root.addView(makeSpace(24));
                     root.addView(tvLockedSub);
                     root.addView(makeSpace(24));
                     root.addView(btnStartQuiz);
@@ -632,15 +619,14 @@ public class MainActivity extends Activity {
                 } else {
                     root.removeAllViews();
                     root.addView(tvUnlock);
-                    root.addView(makeSpace(8));
-                    root.addView(tvLockedTitle);
-                    root.addView(makeSpace(24));
+                    root.addView(makeSpace(16));
                     root.addView(tvLockedSub);
                     root.addView(makeSpace(24));
                     root.addView(btnStartQuiz);
                     root.addView(makeSpace(24));
                     root.addView(btnParentLocked);
                 }
+
                 updateUnlockTimerUi();
             }
         });
@@ -673,8 +659,7 @@ public class MainActivity extends Activity {
         }
 
         // Вопросов нет. Сначала — одна попытка подтянуть свежие с сервера:
-        // вдруг родитель добавил новые. Делаем это и когда кэш пуст,
-        // и когда все вопросы в кэше уже показаны за последние 24 часа.
+        // вдруг родитель добавил новые.
         if (!retried
                 && fingerprint != null && fingerprint.length() > 0
                 && Server.isNetworkAvailable(this)) {
@@ -692,25 +677,25 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Сервер не помог (или нет сети/fingerprint). Если кэш не пуст —
-        // значит, все доступные вопросы уже показывались меньше 24 часов
-        // назад: выставляем таймер до ближайшего открывающегося.
+        // Сервер не помог. Если в кэше вопросы есть, но все показаны <24ч —
+        // просто сообщаем пользователю. НЕ трогаем unlockUntil: приложение
+        // не имеет права продлевать доступ из-за нехватки вопросов.
         if (QuestionStore.hasQuestions(this)) {
             long nextMs = QuestionStore.earliestAvailableMs(this);
             long now = System.currentTimeMillis();
             if (nextMs > now) {
-                unlockUntil = nextMs;
-                AccessState.setUnlockUntil(this, nextMs);
                 final long remain = nextMs - now;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         Toast.makeText(MainActivity.this,
-                                "Вопросы на сегодня закончились.\n"
-                                        + "Следующий будет доступен через "
+                                "Все вопросы уже показаны за последние 24 часа.\n"
+                                        + "Следующий появится через "
                                         + formatRemaining(remain),
                                 Toast.LENGTH_LONG).show();
-                        startUnlockTicker();
-                        showLocked();
+                        // Возвращаемся на экран, соответствующий текущему таймеру:
+                        // разблокирован — если unlockUntil ещё в будущем,
+                        // заблокирован — если уже истёк.
+                        applyAccessScreen();
                     }
                 });
                 return;
@@ -722,7 +707,6 @@ public class MainActivity extends Activity {
         else showError("Нет вопросов для тренировки:\n"
                 + "кэш пуст, а сервер недоступен");
     }
-
     /** «N ч M мин» / «M мин» для сообщений о времени ожидания. */
     private String formatRemaining(long ms) {
         if (ms < 0) ms = 0;
@@ -973,7 +957,9 @@ public class MainActivity extends Activity {
     }
 
     private void updateUnlockTimerUi() {
-        long left = unlockUntil - System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        long left = unlockUntil - now;
+
         if (tvUnlock != null) {
             if (left > 0) {
                 long m = left / 60000;
@@ -985,6 +971,10 @@ public class MainActivity extends Activity {
                 tvUnlock.setTextColor(COLOR_RED);
             }
         }
+
+        // Таймер достиг нуля — отправляем веса на сервер (один раз на это событие).
+        QuestionStore.maybePushWeightsOnZero(this);
+
         if (left <= 0 && onUnlockedScreen) {
             onUnlockedScreen = false;
             showLocked();
@@ -1070,7 +1060,7 @@ public class MainActivity extends Activity {
         if (next == null) next = pickOfflineQuestion();
 
         final JSONObject ar = res.optJSONObject("answer_result");
-        long newUntil = 0;
+        long newUntil = LocalUnlock.get(MainActivity.this);
         if (ar != null) newUntil = QuestionStore.toMillis(ar.optString("unlocked_until", ""));
         if (newUntil <= 0 && correct && LocalUnlock.get(MainActivity.this) > 0) newUntil = LocalUnlock.get(MainActivity.this);
         int earnedMinutes0 = 5;
@@ -1085,7 +1075,7 @@ public class MainActivity extends Activity {
         if (newUntil > 0) {
             unlockUntil = newUntil;
             AccessState.setUnlockUntil(this, newUntil);
-            if (LocalUnlock.get(MainActivity.this) > 0) LocalUnlock.set(MainActivity.this, 0);
+            LocalUnlock.set(this, newUntil);   // синхронизировать с локальным хранилищем
             startUnlockTicker();
             runOnUiThread(new Runnable() {
                 public void run() { updateUnlockTimerUi(); }
@@ -1189,7 +1179,7 @@ public class MainActivity extends Activity {
 
     private JSONArray loadQuestionCache() { return QuestionStore.loadCache(this); }
 
-    private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(q); }
+   private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(this, q); }
 
     private String normalizeMathAnswer(String text) {
         String t = (text == null ? "" : text).trim();
@@ -1219,24 +1209,18 @@ public class MainActivity extends Activity {
             String correctAnswer = found.optString("correct_answer", "");
             boolean correct = normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
 
-            JSONObject ans = new JSONObject();
-            String token = question.optString("answer_token", "");
-            if (token.length() == 0) token = UUID.randomUUID().toString();
-            ans.put("answer_token", token);
-            ans.put("answer_text", text);
-            ans.put("seconds", seconds);
-            ans.put("question_id", qid);
-            enqueuePendingAnswer(ans);
-
+            // Награда = текущий локальный вес (ДО изменения).
             int minutes = questionRewardMinutes(found);
+
+            // Обновляем локальный вес по результату ответа.
+            QuestionStore.applyAnswerToLocalWeight(MainActivity.this, qid, correct);
+
             if (correct) {
                 long now = System.currentTimeMillis();
                 long base = Math.max(unlockUntil, Math.max(LocalUnlock.get(MainActivity.this), now));
                 long extended = base + minutes * 60L * 1000L;
                 LocalUnlock.set(MainActivity.this, extended);
-                if (extended > AccessState.getUnlockUntil(MainActivity.this)) {
-                    AccessState.setUnlockUntil(MainActivity.this, extended);
-                }
+                AccessState.setUnlockUntil(MainActivity.this, extended);
                 if (extended > unlockUntil) {
                     unlockUntil = extended;
                     startUnlockTicker();
@@ -1256,10 +1240,6 @@ public class MainActivity extends Activity {
             return null;
         }
     }
-
-    private void enqueuePendingAnswer(JSONObject ans) { QuestionStore.enqueuePendingAnswer(this, ans); }
-
-    private long ISO8601ToMillis(String iso) { return QuestionStore.toMillis(iso); }
 
     private void showUnlocked(long untilMillis) {
         unlockUntil = untilMillis;

@@ -14,31 +14,23 @@ import android.widget.RemoteViews;
 /**
  * Home-screen виджет «обратный отсчёт до блокировки».
  *
- * Просто «дисплей»: читает unlockUntil из AccessState (SharedPreferences
- * "access_state", ключ unlock_until_ms) и показывает, сколько осталось
- * до блокировки телефона. Ничего не хранит, таймеров в SharedPreferences
- * не заводит — источник правды один (AccessState), а мы только читаем.
+ * Размер 2×1. Показывает ТОЛЬКО таймер:
+ *   - идёт отсчёт  → оранжевый, «M:SS»
+ *   - время вышло  → красный, «00:00»
+ *   - доступа нет  → серый, «--:--»
+ *
+ * Клик по виджету открывает MainActivity.
  *
  * Обновляется:
- *  - раз в секунду тиком MonitorService (widgetTickTask) — виджет должен
- *    «тикать», даже когда никакого окна доступа нет;
- *  - немедленно при изменении unlock_until_ms (тот же prefsListener, что
- *    перепланирует оверлей) — продление/сброс времени видно сразу;
- *  - при системных вызовах onEnabled/onUpdate (добавление на рабочий стол,
- *    APPWIDGET_UPDATE, восстановление хоста) — чтобы лаунчер получил валидные
- *    RemoteViews ДО запуска MonitorService.
- *
- * ВАЖНО: все id ресурсов берутся ТОЛЬКО через R.* — захардкоженные числа
- * (0x7f...) ломаются при любой пересборке проекта, потому что R генерируется
- * заново и нумерация сдвигается. Именно из-за этого лаунчер показывал
- * «Не удалось загрузить виджет».
+ *  - раз в секунду тиком MonitorService (widgetTickTask);
+ *  - немедленно при изменении unlock_until_ms (prefsListener);
+ *  - при системных вызовах onEnabled/onUpdate.
  */
 public class CountdownWidgetProvider extends AppWidgetProvider {
 
-    // Цвета из MainActivity (там же, что и на экране тренажёра).
     private static final int COLOR_ACCENT = Color.rgb(255, 159, 67);   // оранжевый
     private static final int COLOR_RED    = Color.rgb(230, 80, 80);    // блокировка
-    private static final int COLOR_SUB    = Color.rgb(170, 175, 190);  // серый/приглушённый
+    private static final int COLOR_SUB    = Color.rgb(170, 175, 190);  // серый
 
     private static final String LOG_TAG = "CountdownWidget";
 
@@ -47,12 +39,6 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
         return new ComponentName(ctx.getPackageName(), CountdownWidgetProvider.class.getName());
     }
 
-    /**
-     * Системный вызов при добавлении виджета на рабочий стол.
-     * Сразу рисуем актуальное состояние: не ждём тик MonitorService —
-     * сервис может ещё не запуститься, а лаунчеру нужен валидный initialLayout,
-     * иначе он покажет «Не удалось загрузить».
-     */
     @Override
     public void onEnabled(Context context) {
         try {
@@ -63,7 +49,6 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** Системный вызов при удалении последнего экземпляра виджета. */
     @Override
     public void onDisabled(Context context) {
         try {
@@ -71,11 +56,6 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
         } catch (Exception e) { }
     }
 
-    /**
-     * Системный вызов при обновлении (APPWIDGET_UPDATE) и при пересоздании
-     * хоста (после ребута/перезапуска лаунчера). Дублируем перерисовку —
-     * это безопасно и покрывает случай, когда MonitorService ещё не стартовал.
-     */
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] widgetIds) {
         try {
@@ -86,11 +66,7 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /**
-     * Перерисовать все экземпляры виджета на рабочих столах.
-     * Вызывается из тика MonitorService и из prefsListener при изменении
-     * unlock_until_ms. Любое исключение логируем и глотаем.
-     */
+    /** Перерисовать все экземпляры виджета. */
     public static void updateAll(Context context) {
         try {
             AppWidgetManager manager = context.getSystemService(AppWidgetManager.class);
@@ -115,35 +91,26 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** Собрать RemoteViews по текущему состоянию доступа. */
+    /** Собрать RemoteViews. Виджет 2×1: показываем только таймер. */
     private static RemoteViews buildViews(Context context, long left, long until) {
-        // Идём через R.* — никаких магических чисел.
         RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.countdown_widget);
         try {
             if (until > 0 && left > 0) {
-                // Доступ разрешён: крупный счётчик + подпись «Заблокируется…»
-                rv.setTextViewText(R.id.widget_title,  "⏳ Доступ разрешён");
-                rv.setTextViewText(R.id.widget_time,   formatLeft(left));
-                rv.setTextViewText(R.id.widget_status, "Заблокируется через…");
+                rv.setTextViewText(R.id.widget_time, formatLeft(left));
                 rv.setTextColor(R.id.widget_time, COLOR_ACCENT);
             } else if (until > 0) {
-                // Время вышло — телефон заблокирован. Показываем нули.
-                rv.setTextViewText(R.id.widget_title,  "🔒 Телефон заблокирован");
-                rv.setTextViewText(R.id.widget_time,   "00:00");
-                rv.setTextViewText(R.id.widget_status, "Реши пример, чтобы продолжить");
+                rv.setTextViewText(R.id.widget_time, "00:00");
                 rv.setTextColor(R.id.widget_time, COLOR_RED);
             } else {
-                // unlockUntil == 0 — активного окна доступа нет.
-                rv.setTextViewText(R.id.widget_title,  "Доступ не активен");
-                rv.setTextViewText(R.id.widget_time,   "--:--");
-                rv.setTextViewText(R.id.widget_status, "Тренажёр на связи");
+                rv.setTextViewText(R.id.widget_time, "--:--");
                 rv.setTextColor(R.id.widget_time, COLOR_SUB);
             }
         } catch (Exception e) {
             Log.e(LOG_TAG, "buildViews text/color failed", e);
             return rv;
         }
-        // Клик по виджету открывает MainActivity (тренажёр).
+
+        // Клик по виджету открывает MainActivity.
         try {
             Intent open = new Intent(context, MainActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -159,7 +126,7 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
         return rv;
     }
 
-    /** «m:ss» по оставшимся миллисекундам. */
+    /** «M:SS» по оставшимся миллисекундам. */
     public static String formatLeft(long leftMs) {
         if (leftMs < 0) leftMs = 0;
         long m = leftMs / 60000;

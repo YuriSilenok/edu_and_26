@@ -6,58 +6,55 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Работа с офлайн-кэшем вопросов.
+ * Офлайн-кэш вопросов и локальные веса.
  *
- * ХРАНЕНИЕ (SharedPreferences "offline_cache"):
- *   "questions_cache_pages"     — int, сколько страниц сохранено
- *   "questions_cache_page_N"    — JSON-массив вопросов N-й страницы
- *   "questions_cache_version"   — строка версии с сервера (total:max_id)
- *   "questions_cache_total"     — int, сколько всего вопросов на сервере
- *   "questions_cache"           — УСТАРЕВШИЙ монолитный ключ, читается один
- *                                 раз для миграции со старой версии, потом
- *                                 удаляется при первом успешном скачивании
+ * АРХИТЕКТУРА:
+ *   - Клиент — единственный источник правды по таймеру и по весам.
+ *   - Сервер хранит только веса, которые ему присылает клиент, и отдаёт
+ *     их обратно, если у клиента их нет.
+ *   - Ничего, влияющего на таймер, сервер не возвращает.
  *
- *   "shown_question_ids"        — {id: last_shown_ms}, 24ч-правило
- *   "pending_answers"           — очередь неотправленных ответов
- *   "local_unlock_until"        — локальная «продлёнка»
- *   "fingerprint"               — отпечаток устройства
- *   "last_sync_pending_ms"      — throttle отправки очереди
- *   "last_cache_refresh_ms"     — последнее успешное обновление кэша
+ * КЛЮЧИ (SharedPreferences "offline_cache"):
+ *   "questions_cache_pages"    — int, сколько страниц сохранено
+ *   "questions_cache_page_N"   — JSON-массив вопросов N-й страницы
+ *   "questions_cache_version"  — версия кэша с сервера (total:max_id)
+ *   "questions_cache_total"    — сколько всего вопросов на сервере
+ *   "questions_cache"          — legacy монолитный ключ (миграция)
  *
- * СКАЧИВАНИЕ: страницами по 500. Перед скачиванием спрашиваем у сервера
- * meta_only=1 — если version совпадает с локальной, ничего не качаем.
- * Это спасает от перекачки 1.5 МБ на каждый верный ответ.
+ *   "question_weights"         — {qid: weight}, локальные веса
+ *   "question_weights_dirty"   — [qid, ...], изменённые локально, но не отправленные
+ *   "weights_pushed_for"       — для какого значения unlockUntil уже пушили
+ *
+ *   "shown_question_ids"       — {id: last_shown_ms}, 24ч-правило
+ *   "local_unlock_until"       — таймер доступа (только клиент его пишет)
+ *   "fingerprint"              — отпечаток устройства
  */
 public class QuestionStore {
 
     private static final String PREFS_OFFLINE = "offline_cache";
 
-    // Страничное хранилище
     private static final String KEY_PAGES_COUNT = "questions_cache_pages";
     private static final String KEY_PAGE_PREFIX = "questions_cache_page_";
     private static final String KEY_VERSION = "questions_cache_version";
     private static final String KEY_TOTAL = "questions_cache_total";
-    // Legacy-ключ старой версии (один большой JSON)
     private static final String KEY_QS_CACHE_LEGACY = "questions_cache";
 
+    private static final String KEY_WEIGHTS = "question_weights";
+    private static final String KEY_WEIGHTS_DIRTY = "question_weights_dirty";
+    private static final String KEY_WEIGHTS_PUSHED_FOR = "weights_pushed_for";
+
     private static final String KEY_SHOWN_IDS = "shown_question_ids";
-    private static final String KEY_PENDING = "pending_answers";
     private static final String KEY_FINGERPRINT = "fingerprint";
 
     private static final long H24_MS = 24L * 3600L * 1000L;
+    private static final int DEFAULT_WEIGHT = 5;
+    private static final int MIN_WEIGHT = 1;
+    private static final int MAX_WEIGHT = 1000;
 
-    private static final long SYNC_MIN_INTERVAL_MS = 60L * 1000L;
-    private static final long CACHE_MIN_INTERVAL_MS = 10L * 60L * 1000L;
-
-    private static final String KEY_LAST_SYNC_PENDING = "last_sync_pending_ms";
-    private static final String KEY_LAST_CACHE_REFRESH = "last_cache_refresh_ms";
-
-    // Размер страницы кэша. 500 × ~150 байт ≈ 75 КБ — гарантированно
-    // укладывается в 5-секундный read timeout HttpURLConnection.
+    // Размер страницы кэша.
     private static final int CACHE_PAGE_SIZE = 500;
 
-    // In-memory кэш собранного массива. Без него pickNext() парсит 9000
-    // вопросов на каждый вызов (это 2-3 раза на каждый ответ пользователя).
+    // In-memory кэш.
     private static volatile JSONArray sMemoryCache = null;
     private static final Object sCacheLock = new Object();
 
@@ -65,14 +62,181 @@ public class QuestionStore {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
     }
 
-    // ------------------------------------------------------------------
-    // Сборка/чтение кэша
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // Локальные веса
+    // ==================================================================
+
+    private static JSONObject loadWeightsMap(Context ctx) {
+        try {
+            return new JSONObject(prefs(ctx).getString(KEY_WEIGHTS, "{}"));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    private static void saveWeightsMap(Context ctx, JSONObject map) {
+        try {
+            prefs(ctx).edit().putString(KEY_WEIGHTS, map.toString()).apply();
+        } catch (Exception e) { }
+    }
+
+    private static java.util.Set<String> loadDirtySet(Context ctx) {
+        java.util.Set<String> s = new java.util.HashSet<String>();
+        try {
+            JSONArray arr = new JSONArray(prefs(ctx).getString(KEY_WEIGHTS_DIRTY, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                s.add(String.valueOf(arr.optInt(i)));
+            }
+        } catch (Exception e) { }
+        return s;
+    }
+
+    private static void saveDirtySet(Context ctx, java.util.Set<String> dirty) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (String k : dirty) arr.put(Integer.parseInt(k));
+            prefs(ctx).edit().putString(KEY_WEIGHTS_DIRTY, arr.toString()).apply();
+        } catch (Exception e) { }
+    }
+
+    /** Текущий локальный вес вопроса. Если не знаем — DEFAULT_WEIGHT. */
+    public static int getLocalWeight(Context ctx, int questionId) {
+        try {
+            JSONObject map = loadWeightsMap(ctx);
+            if (map.has(String.valueOf(questionId))) {
+                return Math.max(MIN_WEIGHT, map.optInt(String.valueOf(questionId), DEFAULT_WEIGHT));
+            }
+        } catch (Exception e) { }
+        return DEFAULT_WEIGHT;
+    }
+
+    /** Установить локальный вес и пометить как dirty. */
+    public static synchronized void setLocalWeight(Context ctx, int questionId, int weight) {
+        try {
+            int w = Math.min(Math.max(weight, MIN_WEIGHT), MAX_WEIGHT);
+            JSONObject map = loadWeightsMap(ctx);
+            map.put(String.valueOf(questionId), w);
+            saveWeightsMap(ctx, map);
+
+            java.util.Set<String> dirty = loadDirtySet(ctx);
+            dirty.add(String.valueOf(questionId));
+            saveDirtySet(ctx, dirty);
+        } catch (Exception e) { }
+    }
 
     /**
-     * Слитый массив всех вопросов из страниц. Результат кэшируется в памяти
-     * до следующего изменения кэша (см. invalidateMemoryCache()).
+     * Правильный ответ → вес −1 (но не меньше MIN_WEIGHT).
+     * Ошибка          → вес +1 (но не больше MAX_WEIGHT).
+     * Возвращает новый вес.
      */
+    public static int applyAnswerToLocalWeight(Context ctx, int questionId, boolean correct) {
+        int old = getLocalWeight(ctx, questionId);
+        int w = correct
+                ? Math.max(MIN_WEIGHT, old - 1)
+                : Math.min(MAX_WEIGHT, old + 1);
+        setLocalWeight(ctx, questionId, w);
+        return w;
+    }
+
+    /** Сколько минут даст верный ответ на вопрос (используя локальный вес). */
+    public static int rewardMinutes(Context ctx, JSONObject q) {
+        if (q == null) return 0;
+        int qid = q.optInt("question_id", 0);
+        if (qid > 0) {
+            return Math.max(1, getLocalWeight(ctx, qid));
+        }
+        // fallback: пытаемся взять из самого JSON
+        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
+        int w = (int) Math.round(q.optDouble("weight", DEFAULT_WEIGHT));
+        return Math.max(1, w);
+    }
+
+    /** Старый API — оставлен для совместимости; предпочитайте rewardMinutes(ctx, q). */
+    public static int rewardMinutes(JSONObject q) {
+        if (q == null) return 0;
+        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
+        int w = (int) Math.round(q.optDouble("weight", DEFAULT_WEIGHT));
+        return Math.max(1, w);
+    }
+
+    // ==================================================================
+    // Отправка весов на сервер
+    // ==================================================================
+
+    /** Отправить ПОЛНУЮ карту локальных весов на сервер. */
+    public static boolean pushWeightsNow(Context ctx, String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return false;
+        try {
+            JSONObject local = loadWeightsMap(ctx);
+            if (local.length() == 0) return true;   // нечего отправлять
+            JSONObject body = new JSONObject();
+            body.put("fingerprint", fingerprint);
+            body.put("weights", local);
+            Server.post("/api/weights", body);
+            // Успешно отправили — очищаем dirty.
+            saveDirtySet(ctx, new java.util.HashSet<String>());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Вызывается регулярно (раз в секунду из MainActivity, раз в ~45с из
+     * MonitorService). Если таймер дошёл до нуля И для этого значения
+     * unlockUntil мы ещё не отправляли — отправляем веса в фоне.
+     *
+     * Логика защиты от повторной отправки:
+     *   - при unlockUntil > now (таймер идёт) ключ weights_pushed_for стирается;
+     *   - при unlockUntil <= now и lastPushedFor != unlockUntil — отправляем
+     *     и запоминаем unlockUntil в weights_pushed_for.
+     */
+    public static void maybePushWeightsOnZero(Context ctx) {
+        try {
+            long until = AccessState.getUnlockUntil(ctx);
+            long now = System.currentTimeMillis();
+
+            if (until > now) {
+                // Таймер идёт — «заряжаем» на следующее срабатывание.
+                prefs(ctx).edit().remove(KEY_WEIGHTS_PUSHED_FOR).apply();
+                return;
+            }
+
+            long lastPushedFor = prefs(ctx).getLong(KEY_WEIGHTS_PUSHED_FOR, Long.MIN_VALUE);
+            if (lastPushedFor == until) return;   // уже отправляли для этого значения
+
+            // Помечаем до отправки, чтобы избежать гонки.
+            prefs(ctx).edit().putLong(KEY_WEIGHTS_PUSHED_FOR, until).commit();
+
+            final String fp = getFingerprint(ctx);
+            if (fp.length() == 0) return;
+            final Context appCtx = ctx.getApplicationContext();
+            new Thread(new Runnable() {
+                public void run() {
+                    pushWeightsNow(appCtx, fp);
+                }
+            }).start();
+        } catch (Exception e) { }
+    }
+
+    // ==================================================================
+    // Отпечаток устройства
+    // ==================================================================
+
+    public static String getFingerprint(Context ctx) {
+        try { return prefs(ctx).getString(KEY_FINGERPRINT, ""); }
+        catch (Exception e) { return ""; }
+    }
+
+    public static void setFingerprint(Context ctx, String fp) {
+        try { prefs(ctx).edit().putString(KEY_FINGERPRINT, fp == null ? "" : fp).commit(); }
+        catch (Exception e) { }
+    }
+
+    // ==================================================================
+    // Кэш вопросов (сборка/чтение)
+    // ==================================================================
+
     public static JSONArray loadCache(Context ctx) {
         JSONArray c = sMemoryCache;
         if (c != null) return c;
@@ -87,7 +251,6 @@ public class QuestionStore {
         JSONArray result = new JSONArray();
         try {
             SharedPreferences sp = prefs(ctx);
-
             int pages = sp.getInt(KEY_PAGES_COUNT, 0);
             if (pages > 0) {
                 for (int i = 0; i < pages; i++) {
@@ -101,68 +264,32 @@ public class QuestionStore {
                 }
                 return result;
             }
-
-            // Legacy fallback: старый клиент хранил всё в одном ключе.
-            // Читаем один раз — при первом успешном скачивании он удалится.
             String legacy = sp.getString(KEY_QS_CACHE_LEGACY, "");
             if (legacy != null && legacy.length() > 0) {
-                try {
-                    return new JSONArray(legacy);
-                } catch (Exception e) {
-                    return result;
-                }
+                try { return new JSONArray(legacy); }
+                catch (Exception e) { return result; }
             }
-        } catch (Exception e) {
-            // Битый кэш — считаем пустым
-        }
+        } catch (Exception e) { }
         return result;
     }
 
     private static void invalidateMemoryCache() {
-        synchronized (sCacheLock) {
-            sMemoryCache = null;
-        }
+        synchronized (sCacheLock) { sMemoryCache = null; }
     }
 
-    // ------------------------------------------------------------------
-    // Отпечаток устройства
-    // ------------------------------------------------------------------
-    public static String getFingerprint(Context ctx) {
-        try {
-            return prefs(ctx).getString(KEY_FINGERPRINT, "");
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    public static void setFingerprint(Context ctx, String fp) {
-        try {
-            prefs(ctx).edit().putString(KEY_FINGERPRINT, fp == null ? "" : fp).commit();
-        } catch (Exception e) { }
-    }
-
-    /** Есть ли хоть один вопрос в офлайн-кэше. */
     public static boolean hasQuestions(Context ctx) {
         try {
             SharedPreferences sp = prefs(ctx);
             if (sp.getInt(KEY_PAGES_COUNT, 0) > 0) return true;
-            // legacy-fallback
             String legacy = sp.getString(KEY_QS_CACHE_LEGACY, "");
             return legacy != null && legacy.length() > 0;
-        } catch (Exception e) {
-            return false;
-        }
+        } catch (Exception e) { return false; }
     }
 
-    /** Сколько минут доступа принесёт верный ответ на этот вопрос. */
-    public static int rewardMinutes(JSONObject q) {
-        if (q == null) return 0;
-        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
-        int w = (int) Math.round(q.optDouble("weight", 5.0));
-        return Math.max(1, w);
-    }
+    // ==================================================================
+    // 24ч-правило и выбор вопроса
+    // ==================================================================
 
-    /** Пометить вопрос как показанный сейчас (для 24-часового правила офлайн). */
     private static void markQuestionShown(Context ctx, int questionId) {
         try {
             JSONObject o = new JSONObject(prefs(ctx).getString(KEY_SHOWN_IDS, "{}"));
@@ -171,7 +298,6 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
-    /** Карта «question_id -> момент последнего показа». */
     private static java.util.Map<String, Long> loadShownMap(Context ctx) {
         java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
         try {
@@ -187,17 +313,13 @@ public class QuestionStore {
     }
 
     /**
-     * Выбор следующего вопроса из кэша.
-     *
-     *   1. Берём все вопросы из кэша.
-     *   2. Убираем те, что показывались менее 24 часов назад.
-     *   3. Среди оставшихся находим МАКСИМАЛЬНЫЙ вес.
-     *   4. Оставляем только вопросы с этим весом.
-     *   5. Случайно выбираем один.
-     *   6. Помечаем как показанный и возвращаем.
-     *
-     * Если после шага 2 ничего не осталось — null (вызывающий код смотрит
-     * на earliestAvailableMs() и выставляет таймер).
+     * Выбор следующего вопроса из кэша:
+     *   1. Убираем показанные <24ч.
+     *   2. Среди оставшихся находим максимальный вес (локальный!).
+     *   3. Оставляем вопросы с этим весом.
+     *   4. Случайный выбор среди них.
+     *   5. Помечаем как показанный.
+     * Если после шага 1 ничего нет — null.
      */
     public static JSONObject pickNext(Context ctx) {
         try {
@@ -221,13 +343,15 @@ public class QuestionStore {
 
             double maxWeight = Double.NEGATIVE_INFINITY;
             for (int i = 0; i < candidates.size(); i++) {
-                double w = candidates.get(i).optDouble("weight", 1.0);
+                JSONObject q = candidates.get(i);
+                int w = getLocalWeight(ctx, q.optInt("question_id"));
                 if (w > maxWeight) maxWeight = w;
             }
             java.util.List<JSONObject> top = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < candidates.size(); i++) {
                 JSONObject q = candidates.get(i);
-                if (q.optDouble("weight", 1.0) == maxWeight) top.add(q);
+                int w = getLocalWeight(ctx, q.optInt("question_id"));
+                if (w == maxWeight) top.add(q);
             }
             JSONObject best = top.get((int) (Math.random() * top.size()));
             markQuestionShown(ctx, best.optInt("question_id"));
@@ -237,10 +361,7 @@ public class QuestionStore {
         }
     }
 
-    /**
-     * Момент (мс эпохи), когда ближайший по времени вопрос снова станет
-     * доступен. 0 — если ни один вопрос ещё не показывался.
-     */
+    /** Момент, когда ближайший вопрос снова станет доступен (0 — если нет данных). */
     public static long earliestAvailableMs(Context ctx) {
         try {
             java.util.Map<String, Long> shown = loadShownMap(ctx);
@@ -259,133 +380,29 @@ public class QuestionStore {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Очередь неотправленных ответов + синхронизация
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // Обновление кэша вопросов
+    // ==================================================================
 
-    public static void enqueuePendingAnswer(Context ctx, JSONObject ans) {
-        try {
-            JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
-            boolean dup = false;
-            for (int i = 0; i < pending.length(); i++) {
-                JSONObject p = pending.optJSONObject(i);
-                if (p.optString("answer_token").equals(ans.optString("answer_token"))) { dup = true; break; }
-            }
-            if (!dup) pending.put(ans);
-            prefs(ctx).edit().putString(KEY_PENDING, pending.toString()).commit();
-        } catch (Exception e) { }
-    }
-
-    public static int pendingCount(Context ctx) {
-        try {
-            JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
-            return pending.length();
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    public static long lastSyncMs(Context ctx) {
-        try { return prefs(ctx).getLong(KEY_LAST_SYNC_PENDING, 0); }
-        catch (Exception e) { return 0; }
-    }
-
-    public static long lastCacheRefreshMs(Context ctx) {
-        try { return prefs(ctx).getLong(KEY_LAST_CACHE_REFRESH, 0); }
-        catch (Exception e) { return 0; }
-    }
-
-    public static boolean syncPending(Context ctx, String fingerprint) {
-        return syncPending(ctx, fingerprint, false);
-    }
-
-    public static boolean syncPending(Context ctx, String fingerprint, boolean force) {
-        if (fingerprint == null || fingerprint.length() == 0) return false;
-        try {
-            if (!force) {
-                long last = lastSyncMs(ctx);
-                long now = System.currentTimeMillis();
-                if (now - last < SYNC_MIN_INTERVAL_MS) return false;
-            }
-            JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
-            if (pending.length() == 0) return false;
-
-            JSONObject body = new JSONObject();
-            body.put("fingerprint", fingerprint);
-            body.put("items", pending);
-            JSONObject res = Server.post("/api/questions/sync", body);
-            return handleSyncResult(ctx, pending, res);
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static boolean handleSyncResult(Context ctx, JSONArray pending, JSONObject res) {
-        try {
-            java.util.Set<String> done = new java.util.HashSet<String>();
-            JSONArray results = res.optJSONArray("results");
-            if (results != null) {
-                for (int i = 0; i < results.length(); i++) {
-                    JSONObject r = results.optJSONObject(i);
-                    String token = r.optString("answer_token", "");
-                    String status = r.optString("status", "");
-                    if ("applied".equals(status) || "skipped".equals(status)) {
-                        if (token.length() > 0) done.add(token);
-                    }
-                }
-            }
-            JSONArray remaining = new JSONArray();
-            for (int i = 0; i < pending.length(); i++) {
-                JSONObject p = pending.optJSONObject(i);
-                if (!done.contains(p.optString("answer_token"))) remaining.put(p);
-            }
-            prefs(ctx).edit()
-                    .putString(KEY_PENDING, remaining.toString())
-                    .putLong(KEY_LAST_SYNC_PENDING, System.currentTimeMillis())
-                    .commit();
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Обновление кэша вопросов (постраничное)
-    // ------------------------------------------------------------------
-
-    /** С throttle (10 минут). Используется редко, основной путь — Now(). */
     public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
-        try {
-            long last = lastCacheRefreshMs(ctx);
-            long now = System.currentTimeMillis();
-            if (now - last < CACHE_MIN_INTERVAL_MS) return false;
-            return downloadStagedCache(ctx, fingerprint);
-        } catch (Exception e) {
-            return false;
-        }
+        return downloadStagedCache(ctx, fingerprint);
     }
 
-    /** Без throttle, с meta_only-проверкой. */
     public static boolean refreshQuestionCacheNow(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
         return downloadStagedCache(ctx, fingerprint);
     }
 
     /**
-     * Скачивание кэша страницами.
+     * Постраничное скачивание кэша + подмешивание серверных весов.
      *
-     *   1. Спрашиваем meta_only=1 — { total, version }. Если version
-     *      совпадает с локальной, выходим: перекачивать нечего.
-     *   2. Сносим старые страницы (включая legacy-ключ).
-     *   3. Тянем страницы по 500 и сохраняем каждую СРАЗУ. Если сеть
-     *      упадёт на середине — уже сохранённые страницы останутся,
-     *      но version не запишется, и следующий вызов начнёт заново.
-     *   4. По завершении записываем version/total.
+     * Мерж весов: для каждого qid из ответа сервера
+     *   - если qid в dirty (локально изменён, но не отправлен) — оставляем локальный;
+     *   - иначе — обновляем локальный серверным.
      */
     private static boolean downloadStagedCache(Context ctx, String fingerprint) {
         try {
-            // 1. Meta-only проверка
             JSONObject meta = Server.get(
                     "/api/questions/cache?fingerprint=" + fingerprint + "&meta_only=1");
             String serverVersion = meta.optString("version", "");
@@ -395,21 +412,18 @@ public class QuestionStore {
             if (serverVersion.length() > 0
                     && serverVersion.equals(localVersion)
                     && hasQuestions(ctx)) {
-                // Всё актуально — ничего качать не нужно.
                 return true;
             }
             if (serverTotal == 0) {
-                // На сервере нет вопросов — чистим локальный кэш.
                 wipeAllPages(ctx);
                 return true;
             }
 
-            // 2. Сносим старое перед закачкой
             wipeAllPages(ctx);
 
-            // 3. Страницы
             int offset = 0;
             int savedPages = 0;
+            java.util.Map<String, Integer> serverWeights = new java.util.HashMap<String, Integer>();
             while (offset < serverTotal) {
                 JSONObject resp = Server.get(
                         "/api/questions/cache?fingerprint=" + fingerprint
@@ -418,44 +432,65 @@ public class QuestionStore {
                 JSONArray qs = resp.optJSONArray("questions");
                 if (qs == null || qs.length() == 0) break;
 
-                // Сохраняем страницу немедленно: если следующая не дойдёт,
-                // уже загруженная часть не потеряется.
                 prefs(ctx).edit()
                         .putString(KEY_PAGE_PREFIX + savedPages, qs.toString())
                         .apply();
                 savedPages++;
                 prefs(ctx).edit().putInt(KEY_PAGES_COUNT, savedPages).apply();
 
-                // next_offset == null превращается в -1 через optInt
+                for (int i = 0; i < qs.length(); i++) {
+                    JSONObject q = qs.optJSONObject(i);
+                    if (q == null) continue;
+                    int qid = q.optInt("question_id", 0);
+                    int w = q.optInt("weight", DEFAULT_WEIGHT);
+                    if (qid > 0) serverWeights.put(String.valueOf(qid), w);
+                }
+
                 int next = resp.optInt("next_offset", -1);
                 if (next < 0) break;
                 offset = next;
             }
 
-            // 4. Финализация
+            mergeWeightsFromServer(ctx, serverWeights);
+
             prefs(ctx).edit()
                     .putString(KEY_VERSION, serverVersion)
                     .putInt(KEY_TOTAL, serverTotal)
-                    .putLong(KEY_LAST_CACHE_REFRESH, System.currentTimeMillis())
                     .commit();
 
             invalidateMemoryCache();
             return true;
         } catch (Exception e) {
-            // Сеть/сервер отвалились — страницы, которые успели скачаться,
-            // уже лежат. version не записан, следующий вызов начнёт заново.
             return false;
         }
     }
 
-    /** Полная очистка страничного кэша (перед перекачкой или при 0 на сервере). */
+    private static synchronized void mergeWeightsFromServer(
+            Context ctx, java.util.Map<String, Integer> serverWeights) {
+        try {
+            JSONObject local = loadWeightsMap(ctx);
+            java.util.Set<String> dirty = loadDirtySet(ctx);
+            boolean changed = false;
+            for (java.util.Map.Entry<String, Integer> e : serverWeights.entrySet()) {
+                if (dirty.contains(e.getKey())) continue;   // локальное изменение важнее
+                int incoming = e.getValue();
+                if (!local.has(e.getKey())
+                        || local.optInt(e.getKey(), DEFAULT_WEIGHT) != incoming) {
+                    local.put(e.getKey(), incoming);
+                    changed = true;
+                }
+            }
+            if (changed) saveWeightsMap(ctx, local);
+        } catch (Exception e) { }
+    }
+
     private static void wipeAllPages(Context ctx) {
         try {
             SharedPreferences sp = prefs(ctx);
             int old = sp.getInt(KEY_PAGES_COUNT, 0);
             SharedPreferences.Editor ed = sp.edit();
             for (int i = 0; i < old; i++) ed.remove(KEY_PAGE_PREFIX + i);
-            ed.remove(KEY_QS_CACHE_LEGACY);   // legacy
+            ed.remove(KEY_QS_CACHE_LEGACY);
             ed.putInt(KEY_PAGES_COUNT, 0);
             ed.remove(KEY_VERSION);
             ed.commit();
@@ -463,9 +498,9 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
-    // ------------------------------------------------------------------
+    // ==================================================================
     // ISO-дата -> миллисекунды
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     public static long toMillis(String iso) {
         if (iso == null) return 0;

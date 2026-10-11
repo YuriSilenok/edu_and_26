@@ -466,6 +466,9 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # GET /api/state
+#
+# Сервер НЕ отдаёт ничего, что влияет на таймер.
+# Только идентификация устройства и его текущий предмет/тема.
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_state(request: HttpRequest) -> JsonResponse:
@@ -484,9 +487,106 @@ def api_state(request: HttpRequest) -> JsonResponse:
             "topic_id": dev.topic_id,
             "topic_name": dev.topic.name if dev.topic else None,
             "subject_name": dev.subject.name if dev.subject else None,
-            "unlocked": bool(
-                dev.unlocked_until and dev.unlocked_until > dt.datetime.now()
-            ),
-            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/weights?fingerprint=...&question_ids=1,2,3
+# POST /api/weights
+#
+# Сервер хранит ТОЛЬКО веса — то, что прислал клиент. Никаких «кто и когда
+# отвечал». Клиент — источник правды по весам, сервер — просто хранилище.
+#
+# GET  — вернуть текущие веса для указанных вопросов (или для всех, если
+#        question_ids не указан). Для отсутствующих в БД вопросов вернётся
+#        DEFAULT_WEIGHT.
+#
+# POST — принять словарь {qid: weight} (или список [{question_id, weight}])
+#        и обновить веса у устройства. Upsert.
+# ---------------------------------------------------------------------------
+@csrf_exempt
+def api_weights(request: HttpRequest) -> JsonResponse:
+    if request.method == "GET":
+        return _api_weights_get(request)
+    if request.method == "POST":
+        return _api_weights_update(request)
+    return _err(405, "Method not allowed")
+
+
+def _api_weights_get(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_device(fingerprint)
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    ids_param = (request.GET.get("question_ids") or "").strip()
+    qids = []
+    if ids_param:
+        try:
+            qids = [int(x) for x in ids_param.split(",") if x.strip()]
+        except ValueError:
+            return _err(422, "question_ids must be comma-separated integers")
+
+    qs = DeviceWeight.objects.filter(device_id=dev.id)
+    if qids:
+        qs = qs.filter(question_id__in=qids)
+
+    weights = {r.question_id: max(int(r.weight), MIN_WEIGHT) for r in qs}
+    if qids:
+        for qid in qids:
+            weights.setdefault(qid, DEFAULT_WEIGHT)
+
+    return JsonResponse(
+        {
+            "weights": weights,
+            "default_weight": DEFAULT_WEIGHT,
+            "min_weight": MIN_WEIGHT,
+        }
+    )
+
+
+def _api_weights_update(request: HttpRequest) -> JsonResponse:
+    body = _json(request)
+    err = _require(body, "fingerprint")
+    if err:
+        return err
+
+    dev = _get_device(body["fingerprint"])
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    weights = body.get("weights") or {}
+    if isinstance(weights, dict):
+        try:
+            pairs = [(int(k), int(v)) for k, v in weights.items()]
+        except (TypeError, ValueError):
+            return _err(422, "weights keys/values must be integers")
+    elif isinstance(weights, list):
+        try:
+            pairs = [
+                (int(it.get("question_id")), int(it.get("weight", DEFAULT_WEIGHT)))
+                for it in weights
+            ]
+        except (TypeError, ValueError, AttributeError):
+            return _err(422, "weights items must contain question_id/weight")
+    else:
+        return _err(422, "weights must be a dict or list")
+
+    updated = 0
+    with transaction.atomic():
+        for qid, w in pairs:
+            w = min(max(int(w), MIN_WEIGHT), 1000)
+            if not Question.objects.filter(id=qid).exists():
+                continue
+            DeviceWeight.objects.update_or_create(
+                device_id=dev.id,
+                question_id=qid,
+                defaults={"weight": w},
+            )
+            updated += 1
+
+    return JsonResponse({"updated": updated})

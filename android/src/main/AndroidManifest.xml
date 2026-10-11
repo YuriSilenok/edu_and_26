@@ -26,6 +26,7 @@
                  android:icon="@drawable/app_icon"
                  android:usesCleartextTraffic="true">
         <activity android:name="com.example.pocom5.MainActivity"
+                  android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
                   android:label="Тренажёр математики"
                   android:exported="true">
             <intent-filter>

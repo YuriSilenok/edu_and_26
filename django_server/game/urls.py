@@ -8,5 +8,6 @@ urlpatterns = [
     path("questions/answer", views.api_questions_answer),
     path("questions/sync", views.api_questions_sync),
     path("questions/cache", views.api_questions_cache),
+    path("weights", views.api_weights),   # ← новое
     path("state", views.api_state),
 ]

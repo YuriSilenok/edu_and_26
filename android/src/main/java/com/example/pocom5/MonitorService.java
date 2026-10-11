@@ -171,15 +171,8 @@ public class MonitorService extends Service {
                         scheduleNextCheck();
                         resumeWidgetTick();
                     } else if (ConnectivityManager.CONNECTIVITY_ACTION.equals(action)) {
-                        if (Server.isNetworkAvailable(context)
-                                && QuestionStore.pendingCount(context) > 0) {
-                            final String fp = QuestionStore.getFingerprint(context);
-                            new Thread(new Runnable() {
-                                public void run() {
-                                    QuestionStore.syncPending(MonitorService.this, fp);
-                                }
-                            }).start();
-                        }
+                        // Сеть появилась — есть шанс, что таймер уже на нуле: отправим веса.
+                        QuestionStore.maybePushWeightsOnZero(MonitorService.this);
                     }
                 }
             };
@@ -311,6 +304,7 @@ public class MonitorService extends Service {
 
             long until = AccessState.getUnlockUntil(this);
             long now = System.currentTimeMillis();
+            QuestionStore.maybePushWeightsOnZero(this);
 
             if (until > 0 && now >= until) {
                 if (!QuestionStore.hasQuestions(this)) {

@@ -5,36 +5,22 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/widget_bg"
-    android:padding="8dip"
+    android:padding="2dip"
     android:gravity="center">
-
-    <TextView android:id="@+id/widget_title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Доступ"
-        android:textSize="10dip"
-        android:textColor="#AAAFBE"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:gravity="center" />
 
     <TextView android:id="@+id/widget_time"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:text="--:--"
-        android:textSize="20dip"
+        android:textSize="40dip"
+        android:textStyle="bold"
         android:textColor="#FF9F43"
         android:maxLines="1"
-        android:ellipsize="end"
-        android:gravity="center" />
-
-    <TextView android:id="@+id/widget_status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Заблокируется через…"
-        android:textSize="10dip"
-        android:textColor="#AAAFBE"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:gravity="center" />
+        android:singleLine="true"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="10sp"
+        android:autoSizeMaxTextSize="120sp"
+        android:autoSizeStepGranularity="2sp" />
 </LinearLayout>
