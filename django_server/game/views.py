@@ -2,6 +2,10 @@
 
 Клиент-Android ожидает те же URL, тела запросов и структуры ответов.
 Все вьюхи помечены @csrf_exempt — CSRF-защита тут не нужна (нет сессий).
+
+/api/questions/cache поддерживает постраничную отдачу (offset/limit) и
+режим meta_only=1, чтобы клиент мог проверить «изменилось ли что-то» до
+полной перекачки кэша.
 """
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ import json
 from typing import Any, Dict, Optional
 
 from django.db import transaction
+from django.db.models import Max
 from django.http import HttpRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -26,7 +31,7 @@ from .logic import (
     normalize_math_answer,
     pick_weighted_question,
     record_question_show,
-    set_device_weight, 
+    set_device_weight,
     success_weight,
 )
 from .models import (
@@ -358,9 +363,7 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 #
 # Постраничная отдача кэша вопросов. Поддерживает:
 #   ?fingerprint=...            — обязательно
-#   ?meta_only=1                — вернуть только {total, version}; используется
-#                                 клиентом для проверки «изменилось ли что-то»
-#                                 перед полной перекачкой кэша
+#   ?meta_only=1                — вернуть только {total, version}
 #   ?offset=0&limit=500         — параметры страницы (limit ≤ 1000)
 #
 # Формат ответа страницы:
@@ -368,9 +371,7 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 #     next_offset,   # null — если это последняя страница
 #     questions: [ ... ] }
 #
-# Отдаются ТОЛЬКО включённые вопросы текущего предмета устройства
-# (dev.subject_id). Раньше сюда попадали вопросы всех предметов — с 9000
-# вопросов это стало отдельной проблемой.
+# Отдаются ТОЛЬКО включённые вопросы текущего предмета устройства.
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_questions_cache(request: HttpRequest) -> JsonResponse:
@@ -404,7 +405,6 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
             }
         )
 
-    # Параметры пагинации (с разумными границами)
     try:
         offset = int(request.GET.get("offset", "0"))
     except (TypeError, ValueError):
@@ -422,7 +422,6 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
 
     page = list(base_qs.order_by("id")[offset:offset + limit])
 
-    # Один запрос за весами вместо N запросов device_weight() на каждый вопрос.
     q_ids = [q.id for q in page]
     weight_map = {}
     if q_ids:
@@ -449,7 +448,7 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
 
     next_offset = offset + len(page)
     if next_offset >= total:
-        next_offset = None  # последняя страница
+        next_offset = None
 
     return JsonResponse(
         {
@@ -461,5 +460,33 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
             "limit": limit,
             "next_offset": next_offset,
             "questions": payload,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/state
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET"])
+def api_state(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_device(fingerprint)
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    return JsonResponse(
+        {
+            "fingerprint": dev.fingerprint,
+            "name": dev.name,
+            "topic_id": dev.topic_id,
+            "topic_name": dev.topic.name if dev.topic else None,
+            "subject_name": dev.subject.name if dev.subject else None,
+            "unlocked": bool(
+                dev.unlocked_until and dev.unlocked_until > dt.datetime.now()
+            ),
+            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
