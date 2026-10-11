@@ -17,10 +17,10 @@ import org.json.JSONObject;
  *    "offline_cache" -> "fingerprint"         (отпечаток устройства для фоновой синхронизации)
  *
  * Throttle:
- *  - syncPending() — не чаще 1 раза в 60 сек (ключ last_sync_pending_ms);
- *  - refreshQuestionCache() — не чаще 1 раза в 10 минут (ключ last_cache_refresh_ms);
- *  - refreshQuestionCacheNow() — БЕЗ throttle: вызывающий сам решает,
- *    когда обновлять (сейчас это делается при каждом верном ответе).
+ *  - syncPending(ctx, fp)          — не чаще 1 раза в 60 сек (last_sync_pending_ms);
+ *  - syncPending(ctx, fp, true)    — БЕЗ throttle (используется при верном ответе);
+ *  - refreshQuestionCache()        — не чаще 1 раза в 10 минут (last_cache_refresh_ms);
+ *  - refreshQuestionCacheNow()     — БЕЗ throttle (после верного ответа и первого старта).
  */
 public class QuestionStore {
 
@@ -34,13 +34,8 @@ public class QuestionStore {
     // Порог повторной синхронизации офлайн-ответов: не чаще 1 раза в 60с.
     private static final long SYNC_MIN_INTERVAL_MS = 60L * 1000L;
     // Порог обновления кэша вопросов «по расписанию»: не чаще 1 раза в 10 минут.
-    // refreshQuestionCacheNow() этот порог игнорирует — его вызывает
-    // MainActivity при каждом верном ответе (пользователю добавились минуты).
     private static final long CACHE_MIN_INTERVAL_MS = 10L * 60L * 1000L;
 
-    // Раньше был один ключ last_sync_ms на оба метода — это приводило к тому,
-    // что syncPending() и refreshQuestionCache() блокировали друг друга.
-    // Разделили: отдельный ключ для отправки очереди и отдельный для кэша.
     private static final String KEY_LAST_SYNC_PENDING = "last_sync_pending_ms";
     private static final String KEY_LAST_CACHE_REFRESH = "last_cache_refresh_ms";
 
@@ -139,7 +134,6 @@ public class QuestionStore {
                 }
             }
             if (candidates.length() == 0) {
-                // Все показаны за 24 часа — берём самый старый показ
                 String oldestId = null;
                 long oldest = Long.MAX_VALUE;
                 for (java.util.Map.Entry<String, Long> e : shown.entrySet()) {
@@ -224,14 +218,30 @@ public class QuestionStore {
     /**
      * Отправляет накопленные офлайн-ответы на сервер и очищает очередь.
      * Возвращает true, если запрос реально выполнен.
-     * Не чаще 1 раза в 60 секунд (SYNC_MIN_INTERVAL_MS).
+     *
+     * Throttle: не чаще 1 раза в 60 секунд (SYNC_MIN_INTERVAL_MS).
+     * Если нужна гарантированная отправка (например, сразу после верного
+     * ответа, когда пользователю добавились минуты) — используйте
+     * {@link #syncPending(Context, String, boolean)} с force = true.
      */
     public static boolean syncPending(Context ctx, String fingerprint) {
+        return syncPending(ctx, fingerprint, false);
+    }
+
+    /**
+     * Отправляет накопленные офлайн-ответы на сервер и очищает очередь.
+     *
+     * @param force  если true — игнорируем 60-секундный throttle и отправляем
+     *               немедленно. Используется при каждом верном ответе.
+     */
+    public static boolean syncPending(Context ctx, String fingerprint, boolean force) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
         try {
-            long last = lastSyncMs(ctx);
-            long now = System.currentTimeMillis();
-            if (now - last < SYNC_MIN_INTERVAL_MS) return false; // throttle
+            if (!force) {
+                long last = lastSyncMs(ctx);
+                long now = System.currentTimeMillis();
+                if (now - last < SYNC_MIN_INTERVAL_MS) return false; // throttle
+            }
             JSONArray pending = new JSONArray(prefs(ctx).getString(KEY_PENDING, "[]"));
             if (pending.length() == 0) return false;
 
@@ -278,9 +288,9 @@ public class QuestionStore {
 
     /**
      * Обновить кэш вопросов с сервера с учётом throttle (не чаще 1 раза в 10 минут).
-     * Оставлен для обратной совместимости и для случаев, когда обновление
-     * «по расписанию» уместно. Основной путь в приложении — refreshQuestionCacheNow(),
-     * который вызывается при каждом верном ответе.
+     * Оставлен для обратной совместимости; основной путь в приложении —
+     * refreshQuestionCacheNow(), который вызывается после верного ответа и
+     * при первом старте.
      */
     public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
@@ -296,11 +306,8 @@ public class QuestionStore {
 
     /**
      * Обновить кэш вопросов с сервера БЕЗ throttle.
-     * Используется, когда вызывающая сторона сама решает, что обновление
-     * уместно (сейчас — при каждом верном ответе: пользователю добавились
-     * минуты, значит, самое время подтянуть свежие вопросы и веса).
-     *
-     * Возвращает true, если запрос выполнен и кэш обновлён.
+     * Используется после каждого верного ответа (там пользователю добавились
+     * минуты — самое время подтянуть свежие веса) и при первом старте.
      */
     public static boolean refreshQuestionCacheNow(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
@@ -326,7 +333,7 @@ public class QuestionStore {
     }
 
     // ------------------------------------------------------------------
-    // ISO-дата -> миллисекунды (общий парсер для MainActivity и сервиса)
+    // ISO-дата -> миллисекунды
     // ------------------------------------------------------------------
 
     public static long toMillis(String iso) {

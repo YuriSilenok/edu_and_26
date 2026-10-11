@@ -461,77 +461,86 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Регистрация устройства + первичная синхронизация состояния.
+     * Стартовый флоу.
      *
-     * Сервер здесь нужен только чтобы:
-     *  - получить fingerprint (авторегистрация);
-     *  - отправить накопленную очередь ответов (syncPending);
-     *  - подтянуть актуальный unlocked_until.
+     * Новая политика (локальный-first):
+     *   1. Если fingerprint уже известен — сразу показываем UI из локального
+     *      состояния (кэш AccessState/LocalUnlock), ничего не ждём.
+     *      Синхронизацию с сервером запускаем в ФОНЕ (launchBackgroundSync).
+     *   2. Если fingerprint пуст (первый запуск) — единственный блокирующий
+     *      сценарий: нужна регистрация. Она всё равно выполняется в фоновом
+     *      потоке (startServerFlow), а UI показывает лоадер.
      *
-     * Кэш вопросов НЕ обновляем при старте: новая политика — обновлять
-     * его только при верном ответе (когда пользователю добавились минуты),
-     * см. handleAnswer().
+     * ВАЖНО: все сетевые запросы уходят в отдельные потоки и никогда —
+     * в UI-поток. Показ вопросов и проверка ответов сети не требуют.
      */
     private void initFromServer() {
-        try {
-            if (!Server.isNetworkAvailable(this)) {
-                long local = LocalUnlock.get(this);
-                if (local > unlockUntil) unlockUntil = local;
-                if (unlockUntil > 0) {
-                    AccessState.setUnlockUntil(this, unlockUntil);
-                    applyAccessScreen();
-                } else {
-                    showLocked();
-                }
-                MonitorService.start(this);
-                if (fingerprint == null || fingerprint.isEmpty()) {
-                    fingerprint = QuestionStore.getFingerprint(this);
-                }
-                maybeAutoStartQuiz();
-                return;
+        boolean hasFingerprint = fingerprint != null && fingerprint.length() > 0;
+        boolean hasCache = QuestionStore.hasQuestions(this);
+
+        if (hasFingerprint) {
+            // 1) Готовы к работе офлайн — показываем экран из локального
+            //    состояния немедленно. Не блокируемся на сети.
+            applyLocalStateAndShow();
+
+            // 2) В фоне — мягкая синхронизация: отправить накопленную
+            //    очередь ответов, подтянуть свежие веса/вопросы и state.
+            if (Server.isNetworkAvailable(this)) {
+                launchBackgroundSync("startup");
             }
-            JSONObject body = new JSONObject();
-            body.put("android_id", androidId);
-            JSONObject reg = Server.post("/api/register", body);
-            fingerprint = reg.optString("fingerprint");
-            QuestionStore.setFingerprint(this, fingerprint);
-            refreshState();
-            maybeAutoStartQuiz();
-        } catch (Exception e) {
-            showError("Нет связи с сервером\n" + Server.BASE_URL + "\n\n" + e.getMessage());
+            return;
         }
+
+        // Первый запуск: fingerprint ещё нет — без сервера не обойтись.
+        if (!Server.isNetworkAvailable(this)) {
+            showError("Первый запуск требует подключения к интернету.\n"
+                    + "Подключитесь и нажмите «Повторить».");
+            return;
+        }
+
+        showLoading("Регистрация устройства…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("android_id", androidId);
+                    JSONObject reg = Server.post("/api/register", body);
+                    fingerprint = reg.optString("fingerprint");
+                    QuestionStore.setFingerprint(MainActivity.this, fingerprint);
+
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            applyLocalStateAndShow();
+                            // Сразу подтянем кэш вопросов и веса.
+                            launchBackgroundSync("first-launch");
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            showError("Нет связи с сервером\n"
+                                    + Server.BASE_URL + "\n\n" + e.getMessage());
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     /**
-     * Синхронизация состояния с сервером. Вопросы НЕ обновляет.
-     *  - отправляет накопленную очередь ответов (syncPending);
-     *  - узнаёт актуальный unlocked_until (если сервер знает больше).
-     *
-     * Кэш вопросов обновляется в handleAnswer() при верном ответе.
+     * Показывает стартовый экран из локального состояния.
+     * Никаких сетевых запросов не делает — только читает SharedPreferences.
+     * Безопасно вызывать из любого потока (внутри всё через runOnUiThread).
      */
-    private void refreshState() {
-        try {
-            if (!Server.isNetworkAvailable(this)) {
-                if (unlockUntil > System.currentTimeMillis()) applyAccessScreen();
-                else showLocked();
-                return;
-            }
-
-            // Только отправка очереди ответов. Кэш вопросов не трогаем.
-            QuestionStore.syncPending(this, fingerprint);
-
-            JSONObject st = Server.get("/api/state?fingerprint=" + fingerprint);
-            long until = QuestionStore.toMillis(st.optString("unlocked_until", ""));
-            if (until > unlockUntil) {
-                unlockUntil = until;
-                AccessState.setUnlockUntil(this, unlockUntil);
-            }
-            applyAccessScreen();
-            MonitorService.start(this);
-        } catch (Exception e) {
-            if (unlockUntil > System.currentTimeMillis()) applyAccessScreen();
-            else showError("Ошибка: " + e.getMessage());
+    private void applyLocalStateAndShow() {
+        long local = LocalUnlock.get(this);
+        if (local > unlockUntil) unlockUntil = local;
+        if (unlockUntil > 0) {
+            AccessState.setUnlockUntil(this, unlockUntil);
         }
+        MonitorService.start(this);
+        applyAccessScreen();
+        maybeAutoStartQuiz();
     }
 
     private void applyAccessScreen() {
@@ -551,6 +560,69 @@ public class MainActivity extends Activity {
             @Override
             public void run() { startQuestions(false); }
         });
+    }
+
+    // ==================================================================
+    // Синхронизация с сервером (единая точка входа)
+    // ==================================================================
+
+    /**
+     * Запускает фоновый поток синхронизации с сервером и показывает Toast.
+     *
+     * Что делает поток (всё в сети и всё вне UI):
+     *   1. Отправляет накопленную очередь ответов (syncPending, force=true).
+     *   2. Обновляет кэш вопросов и весов (refreshQuestionCacheNow).
+     *   3. Подтягивает актуальный unlocked_until (GET /api/state).
+     *
+     * Когда вызывается:
+     *   - при старте приложения, если fingerprint уже известен;
+     *   - сразу после первичной регистрации;
+     *   - после каждого верного ответа (см. handleAnswer);
+     *   - из MonitorService при появлении сети (там свой поток).
+     *
+     * Если сети нет — просто тихо выходим. Toast при этом не показываем,
+     * т.к. синхронизации фактически не будет.
+     */
+    private void launchBackgroundSync(final String reason) {
+        if (fingerprint == null || fingerprint.length() == 0) return;
+        if (!Server.isNetworkAvailable(this)) return;
+
+        // Toast обязан быть на UI-потоке.
+        runOnUiThread(new Runnable() {
+            public void run() {
+                Toast.makeText(MainActivity.this,
+                        "Синхронизация с сервером…", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        new Thread(new Runnable() {
+            public void run() {
+                // 1. Отправить накопленные ответы. force=true — игнорируем
+                //    60-секундный throttle: раз пользователь ответил верно,
+                //    сервер должен узнать об этом сразу.
+                try {
+                    QuestionStore.syncPending(MainActivity.this, fingerprint, true);
+                } catch (Exception ignored) { }
+
+                // 2. Подтянуть свежие веса/вопросы (без throttle).
+                try {
+                    QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
+                } catch (Exception ignored) { }
+
+                // 3. Узнать актуальный unlocked_until (вдруг родитель продлил).
+                try {
+                    JSONObject st = Server.get("/api/state?fingerprint=" + fingerprint);
+                    long until = QuestionStore.toMillis(st.optString("unlocked_until", ""));
+                    if (until > unlockUntil) {
+                        unlockUntil = until;
+                        AccessState.setUnlockUntil(MainActivity.this, until);
+                        runOnUiThread(new Runnable() {
+                            public void run() { updateUnlockTimerUi(); }
+                        });
+                    }
+                } catch (Exception ignored) { }
+            }
+        }).start();
     }
 
     private void showLocked() {
@@ -604,35 +676,46 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Запуск квиза. Вопрос выбирается локально, кэш вопросов не обновляем
-     * (обновление кэша — только при верном ответе, см. handleAnswer).
-     * Отправка очереди ответов (syncPending) — уместна, чтобы не копить
-     * её до следующего верного ответа.
+     * Запуск квиза. Работает ТОЛЬКО с локальным кэшем:
+     *   - вопрос берём из QuestionStore (pickNext), ни к чему не обращаемся;
+     *   - если кэш пуст, но есть сеть и fingerprint — делаем РОВНО одну
+     *     попытку подтянуть кэш в фоне и повторить выбор вопроса;
+     *   - иначе показываем понятную ошибку.
      */
     private void startQuestions(final boolean bonus) {
-        showLoading("Загружаем вопросы…");
-        new Thread(new Runnable() {
-            public void run() {
-                // Отправляем накопленную очередь ответов, если есть сеть.
-                if (Server.isNetworkAvailable(MainActivity.this)) {
-                    try {
-                        QuestionStore.syncPending(MainActivity.this, fingerprint);
-                    } catch (Exception e) { }
-                }
+        startQuestions(bonus, false);
+    }
 
-                // Вопрос выбираем только локально.
-                JSONObject offline = pickOfflineQuestion();
-                if (offline != null) {
-                    JSONObject wrapped = new JSONObject();
-                    try { wrapped.put("question", offline); } catch (Exception e) { }
-                    beginQuiz(wrapped, bonus);
-                } else {
-                    if (bonus) applyAccessScreen();
-                    else showError("Нет вопросов для тренировки:\n"
-                            + "кэш пуст, а сервер недоступен");
+    private void startQuestions(final boolean bonus, final boolean retried) {
+        JSONObject offline = pickOfflineQuestion();
+        if (offline != null) {
+            JSONObject wrapped = new JSONObject();
+            try { wrapped.put("question", offline); } catch (Exception e) { }
+            beginQuiz(wrapped, bonus);
+            return;
+        }
+
+        // Кэш пуст. Одна попытка подтянуть его с сервера — в фоне.
+        if (!retried
+                && fingerprint != null && fingerprint.length() > 0
+                && Server.isNetworkAvailable(this)) {
+            showLoading("Загружаем вопросы…");
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
+                    } catch (Exception ignored) { }
+                    runOnUiThread(new Runnable() {
+                        public void run() { startQuestions(bonus, true); }
+                    });
                 }
-            }
-        }).start();
+            }).start();
+            return;
+        }
+
+        if (bonus) applyAccessScreen();
+        else showError("Нет вопросов для тренировки:\n"
+                + "кэш пуст, а сервер недоступен");
     }
 
     private void showLoading(String msg) {
@@ -943,8 +1026,8 @@ public class MainActivity extends Activity {
 
     /**
      * Отправка ответа. Работает ТОЛЬКО локально: проверяем через answerOffline,
-     * продлеваем доступ, кладём ответ в очередь синхронизации. На сервер
-     * в этот момент ничего не отправляем.
+     * продлеваем доступ, кладём ответ в очередь синхронизации. Никаких
+     * сетевых вызовов здесь нет.
      */
     private void submitAnswerText() {
         if (!answering || fingerprint.length() == 0) return;
@@ -968,11 +1051,10 @@ public class MainActivity extends Activity {
     /**
      * Показ результата ответа и переход к следующему вопросу.
      *
-     * Единственное место, где обновляется кэш вопросов и весов:
-     * при верном ответе (correct == true) запускаем фоновый поток,
-     * который вызывает QuestionStore.refreshQuestionCacheNow().
-     * Это гарантирует, что новые вопросы подтянутся ровно в тот момент,
-     * когда пользователю добавились минуты на таймере.
+     * Единственное место, где запускается синхронизация по действию
+     * пользователя: после КАЖДОГО ВЕРНОГО ответа (в нём всегда начисляется
+     * минимум 1 минута к таймеру). Синхронизация идёт в отдельном потоке
+     * (launchBackgroundSync) и показывает Toast.
      */
     private void handleAnswer(final JSONObject res) {
         final boolean correct = res.optBoolean("is_correct", false);
@@ -1004,19 +1086,12 @@ public class MainActivity extends Activity {
         }
 
         // ================================================================
-        // ГЛАВНОЕ: верный ответ → пользователю добавились минуты →
-        // подтягиваем свежие вопросы и веса с сервера. В фоне, чтобы не
-        // тормозить показ результата и переход к следующему примеру.
+        // СИНХРОНИЗАЦИЯ: пользователь ответил верно → начислена минимум
+        // 1 минута → запускаем отдельный поток синхронизации с сервером.
+        // Toast показывается внутри launchBackgroundSync().
         // ================================================================
-        if (correct && fingerprint != null && fingerprint.length() > 0
-                && Server.isNetworkAvailable(MainActivity.this)) {
-            new Thread(new Runnable() {
-                public void run() {
-                    try {
-                        QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
-                    } catch (Exception e) { }
-                }
-            }).start();
+        if (correct) {
+            launchBackgroundSync("correct-answer");
         }
 
         // Пауза до следующего вопроса:
@@ -1061,8 +1136,6 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        // Останавливаем Handler обратного отсчёта. Разрешаем только на UI-потоке,
-        // т.к. stopNextQuestionCountdown() трогает tvNextHint.
         if (Looper.myLooper() == Looper.getMainLooper()) {
             stopNextQuestionCountdown();
         } else {
@@ -1089,7 +1162,9 @@ public class MainActivity extends Activity {
                         bonusQuiz = false;
                         applyAccessScreen();
                     } else {
-                        refreshState();
+                        // Больше нечего показать — можно ещё раз синхронизироваться.
+                        launchBackgroundSync("no-more-questions");
+                        applyAccessScreen();
                     }
                 }
             }
