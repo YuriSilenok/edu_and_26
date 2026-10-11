@@ -647,15 +647,17 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Запуск квиза. Работает ТОЛЬКО с локальным кэшем.
+     * Запуск квиза. Работает ТОЛЬКО с локальным кэшем, но при отсутствии
+     * доступных вопросов делает одну попытку подтянуть свежие с сервера.
      *
-     * Возможные исходы pickOfflineQuestion():
-     *   1) вернулся вопрос            → показываем его;
-     *   2) null, но кэш не пуст        → «вопросы на сегодня закончились»:
-     *      выставляем unlockUntil = earliestAvailableMs и показываем
-     *      экран блокировки с таймером до ближайшего доступного вопроса;
-     *   3) null, кэш пуст              → одна попытка подтянуть кэш из сети,
-     *      иначе — понятная ошибка.
+     * Возможные исходы:
+     *   1) pickNext() вернул вопрос     → показываем его;
+     *   2) вопросов нет, сеть есть      → обновляем кэш с сервера и пробуем
+     *      снова; на сервере могут быть новые вопросы, которых нет локально;
+     *   3) после обновления вопросов всё ещё нет, но кэш не пуст
+     *      (все показаны < 24ч)         → выставляем таймер до ближайшего
+     *      доступного через earliestAvailableMs() и показываем экран блокировки;
+     *   4) кэш пуст и сервер не помог   → окончательная ошибка.
      */
     private void startQuestions(final boolean bonus) {
         startQuestions(bonus, false);
@@ -670,7 +672,29 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Кэш не пуст, но все вопросы уже показывались меньше 24 часов назад.
+        // Вопросов нет. Сначала — одна попытка подтянуть свежие с сервера:
+        // вдруг родитель добавил новые. Делаем это и когда кэш пуст,
+        // и когда все вопросы в кэше уже показаны за последние 24 часа.
+        if (!retried
+                && fingerprint != null && fingerprint.length() > 0
+                && Server.isNetworkAvailable(this)) {
+            showLoading("Проверяем новые вопросы…");
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
+                    } catch (Exception ignored) { }
+                    runOnUiThread(new Runnable() {
+                        public void run() { startQuestions(bonus, true); }
+                    });
+                }
+            }).start();
+            return;
+        }
+
+        // Сервер не помог (или нет сети/fingerprint). Если кэш не пуст —
+        // значит, все доступные вопросы уже показывались меньше 24 часов
+        // назад: выставляем таймер до ближайшего открывающегося.
         if (QuestionStore.hasQuestions(this)) {
             long nextMs = QuestionStore.earliestAvailableMs(this);
             long now = System.currentTimeMillis();
@@ -685,10 +709,6 @@ public class MainActivity extends Activity {
                                         + "Следующий будет доступен через "
                                         + formatRemaining(remain),
                                 Toast.LENGTH_LONG).show();
-                        // Показываем экран блокировки с новым таймером.
-                        // unlockUntil теперь указывает на момент, когда
-                        // откроется ближайший вопрос — ребёнок видит,
-                        // сколько осталось.
                         startUnlockTicker();
                         showLocked();
                     }
@@ -697,24 +717,7 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Кэш пуст. Одна попытка подтянуть его с сервера — в фоне.
-        if (!retried
-                && fingerprint != null && fingerprint.length() > 0
-                && Server.isNetworkAvailable(this)) {
-            showLoading("Загружаем вопросы…");
-            new Thread(new Runnable() {
-                public void run() {
-                    try {
-                        QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
-                    } catch (Exception ignored) { }
-                    runOnUiThread(new Runnable() {
-                        public void run() { startQuestions(bonus, true); }
-                    });
-                }
-            }).start();
-            return;
-        }
-
+        // Совсем ничего нет — кэш пуст даже после попытки обновления.
         if (bonus) applyAccessScreen();
         else showError("Нет вопросов для тренировки:\n"
                 + "кэш пуст, а сервер недоступен");
@@ -1150,16 +1153,14 @@ public class MainActivity extends Activity {
                         showError("Ошибка перехода к следующему вопросу:\n" + e.getMessage());
                     }
                 } else {
-                    // Вопросов больше нет (все показаны < 24ч назад,
-                    // либо кэш закончился).
-                    // Синхронизацию здесь НЕ запускаем: она привязана
-                    // к событию «верный ответ с начислением 1 минуты».
+                    // Больше нет вопросов для показа. Зовём startQuestions:
+                    // она попробует подтянуть новые с сервера и, если их
+                    // нет, выставит таймер до ближайшего доступного или
+                    // покажет финальную ошибку.
                     if (bonusQuiz && unlockUntil > System.currentTimeMillis()) {
                         bonusQuiz = false;
                     }
-                    // Уводим пользователя на стартовый экран — startQuestions
-                    // выставит таймер по earliestAvailableMs, если это применимо.
-                    applyAccessScreen();
+                    startQuestions(false);
                 }
             }
         });
