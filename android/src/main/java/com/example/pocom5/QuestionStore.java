@@ -16,11 +16,16 @@ import org.json.JSONObject;
  *    "offline_cache" -> "local_unlock_until"  (локальная «продлёнка»)
  *    "offline_cache" -> "fingerprint"         (отпечаток устройства для фоновой синхронизации)
  *
+ * Порядок показа вопросов: см. pickNext(). Вопрос показывается не чаще
+ * одного раза в 24 часа; из оставшихся выбирается с максимальным весом.
+ * Если все вопросы показывались за последние 24 часа — pickNext() возвращает
+ * null, а earliestAvailableMs() подсказывает, когда откроется ближайший.
+ *
  * Throttle:
  *  - syncPending(ctx, fp)          — не чаще 1 раза в 60 сек (last_sync_pending_ms);
- *  - syncPending(ctx, fp, true)    — БЕЗ throttle (используется при верном ответе);
+ *  - syncPending(ctx, fp, true)    — БЕЗ throttle;
  *  - refreshQuestionCache()        — не чаще 1 раза в 10 минут (last_cache_refresh_ms);
- *  - refreshQuestionCacheNow()     — БЕЗ throttle (после верного ответа и первого старта).
+ *  - refreshQuestionCacheNow()     — БЕЗ throttle.
  */
 public class QuestionStore {
 
@@ -52,6 +57,21 @@ public class QuestionStore {
             // Битый кэш — считаем пустым
         }
         return new JSONArray();
+    }
+
+    /** Карта «question_id -> момент последнего показа». */
+    private static java.util.Map<String, Long> loadShownMap(Context ctx) {
+        java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
+        try {
+            String s = prefs(ctx).getString(KEY_SHOWN_IDS, "{}");
+            JSONObject o = new JSONObject(s);
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                shown.put(k, o.optLong(k, 0));
+            }
+        } catch (Exception e) { }
+        return shown;
     }
 
     // ------------------------------------------------------------------
@@ -98,74 +118,104 @@ public class QuestionStore {
     }
 
     /**
-     * Выбор следующего вопроса из кэша по весам (как random.choices) с правилом 24ч:
-     *  - в кандидаты идут вопросы, не показанные за последние 24 часа;
-     *  - если таких нет — берём самый старый показ;
-     *  - выбор случайный, вероятность пропорциональна весу (weight).
-     * Возвращает null, если кэш пуст. Показанный вопрос помечается в
-     * "shown_question_ids".
+     * Выбор следующего вопроса из кэша.
+     *
+     * Порядок работы:
+     *   1. Берём все вопросы из кэша.
+     *   2. Убираем те, что показывались менее 24 часов назад (правило 24ч).
+     *   3. Среди оставшихся находим МАКСИМАЛЬНЫЙ вес.
+     *   4. Оставляем только вопросы с этим максимальным весом.
+     *   5. Случайным образом выбираем один из них.
+     *   6. Помечаем его как показанный и возвращаем.
+     *
+     * Если после шага 2 не осталось ни одного вопроса — возвращаем null.
+     * Вызывающий код в этом случае смотрит на earliestAvailableMs() и
+     * выставляет таймер до ближайшего доступного вопроса.
      */
     public static JSONObject pickNext(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
             if (cache.length() == 0) return null;
 
-            java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
-            try {
-                String s = prefs(ctx).getString(KEY_SHOWN_IDS, "{}");
-                JSONObject o = new JSONObject(s);
-                java.util.Iterator<String> it = o.keys();
-                while (it.hasNext()) {
-                    String k = it.next();
-                    shown.put(k, o.optLong(k, 0));
-                }
-            } catch (Exception e) { }
-
+            final java.util.Map<String, Long> shown = loadShownMap(ctx);
             long now = System.currentTimeMillis();
-            JSONArray candidates = new JSONArray();
-            double totalWeight = 0;
+
+            // 2. Кандидаты: не показывались последние 24 часа
+            java.util.List<JSONObject> candidates = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < cache.length(); i++) {
                 JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
                 String qid = String.valueOf(q.optInt("question_id"));
                 Long last = shown.get(qid);
                 if (last == null || (now - last) >= H24_MS) {
-                    candidates.put(q);
-                    totalWeight += Math.max(q.optDouble("weight", 1.0), 0.001);
+                    candidates.add(q);
                 }
             }
-            if (candidates.length() == 0) {
-                String oldestId = null;
-                long oldest = Long.MAX_VALUE;
-                for (java.util.Map.Entry<String, Long> e : shown.entrySet()) {
-                    if (e.getValue() < oldest) { oldest = e.getValue(); oldestId = e.getKey(); }
-                }
-                if (oldestId != null) {
-                    for (int i = 0; i < cache.length(); i++) {
-                        JSONObject q = cache.optJSONObject(i);
-                        if (String.valueOf(q.optInt("question_id")).equals(oldestId)) {
-                            markQuestionShown(ctx, q.optInt("question_id"));
-                            return q;
-                        }
-                    }
-                }
+
+            if (candidates.isEmpty()) {
+                // Все вопросы показывались меньше 24 часов назад.
+                // Возвращаем null — вызывающий код выставит таймер
+                // по earliestAvailableMs().
                 return null;
             }
 
-            double r = Math.random() * totalWeight;
-            double acc = 0;
-            for (int i = 0; i < candidates.length(); i++) {
-                JSONObject q = candidates.optJSONObject(i);
-                acc += Math.max(q.optDouble("weight", 1.0), 0.001);
-                if (r <= acc) {
-                    markQuestionShown(ctx, q.optInt("question_id"));
-                    return q;
+            // 3. Максимальный вес среди кандидатов
+            double maxWeight = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < candidates.size(); i++) {
+                double w = candidates.get(i).optDouble("weight", 1.0);
+                if (w > maxWeight) maxWeight = w;
+            }
+
+            // 4. Оставляем только вопросы с максимальным весом
+            java.util.List<JSONObject> top = new java.util.ArrayList<JSONObject>();
+            for (int i = 0; i < candidates.size(); i++) {
+                JSONObject q = candidates.get(i);
+                if (q.optDouble("weight", 1.0) == maxWeight) {
+                    top.add(q);
                 }
             }
-            JSONObject last = candidates.optJSONObject(candidates.length() - 1);
-            markQuestionShown(ctx, last.optInt("question_id"));
-            return last;
+
+            // 5. Случайный выбор среди них
+            JSONObject best = top.get((int) (Math.random() * top.size()));
+
+            // 6. Помечаем как показанный и возвращаем
+            markQuestionShown(ctx, best.optInt("question_id"));
+            return best;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * Момент (мс эпохи), когда ближайший по времени вопрос снова станет
+     * доступен: min(last_shown_at[qid] + 24h) по всем когда-либо показанным.
+     *
+     *   - 0  — если ни один вопрос ещё не показывался (все доступны сразу),
+     *          либо если кэш пуст. В этом случае вызывающий код сам решает,
+     *          что делать (стартовая логика, ошибка и т.п.).
+     *   - > 0 — конкретный момент в будущем, раньше которого показывать
+     *           нечего.
+     *
+     * Если момент уже в прошлом — возвращаем 0 (вопросы должны быть доступны,
+     * но pickNext их не нашёл; это защита от рассинхронизации времени).
+     */
+    public static long earliestAvailableMs(Context ctx) {
+        try {
+            java.util.Map<String, Long> shown = loadShownMap(ctx);
+            if (shown.isEmpty()) return 0;
+
+            long min = Long.MAX_VALUE;
+            for (Long t : shown.values()) {
+                if (t == null || t <= 0) continue;
+                long ready = t + H24_MS;
+                if (ready < min) min = ready;
+            }
+            if (min == Long.MAX_VALUE) return 0;
+
+            long now = System.currentTimeMillis();
+            return min > now ? min : 0;
+        } catch (Exception e) {
+            return 0;
         }
     }
 
@@ -220,9 +270,6 @@ public class QuestionStore {
      * Возвращает true, если запрос реально выполнен.
      *
      * Throttle: не чаще 1 раза в 60 секунд (SYNC_MIN_INTERVAL_MS).
-     * Если нужна гарантированная отправка (например, сразу после верного
-     * ответа, когда пользователю добавились минуты) — используйте
-     * {@link #syncPending(Context, String, boolean)} с force = true.
      */
     public static boolean syncPending(Context ctx, String fingerprint) {
         return syncPending(ctx, fingerprint, false);
@@ -232,7 +279,7 @@ public class QuestionStore {
      * Отправляет накопленные офлайн-ответы на сервер и очищает очередь.
      *
      * @param force  если true — игнорируем 60-секундный throttle и отправляем
-     *               немедленно. Используется при каждом верном ответе.
+     *               немедленно.
      */
     public static boolean syncPending(Context ctx, String fingerprint, boolean force) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
@@ -288,9 +335,6 @@ public class QuestionStore {
 
     /**
      * Обновить кэш вопросов с сервера с учётом throttle (не чаще 1 раза в 10 минут).
-     * Оставлен для обратной совместимости; основной путь в приложении —
-     * refreshQuestionCacheNow(), который вызывается после верного ответа и
-     * при первом старте.
      */
     public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
@@ -306,8 +350,6 @@ public class QuestionStore {
 
     /**
      * Обновить кэш вопросов с сервера БЕЗ throttle.
-     * Используется после каждого верного ответа (там пользователю добавились
-     * минуты — самое время подтянуть свежие веса) и при первом старте.
      */
     public static boolean refreshQuestionCacheNow(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
