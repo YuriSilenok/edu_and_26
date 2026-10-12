@@ -5,6 +5,12 @@ WAL (Write-Ahead Logging) позволяет читателям и писате�
 при одновременных запросах от нескольких устройств.
 
 PRAGMA применяются один раз на каждое соединение с БД.
+
+ЗАМЕЧАНИЕ про transaction_mode:
+    Параметр "transaction_mode": "IMMEDIATE" в DATABASES["default"]["OPTIONS"]
+    поддерживается только с Django 5.1. Мы используем Django 4.2, поэтому
+    тот же эффект достигаем через PRAGMA + ручной BEGIN IMMEDIATE
+    (см. ниже). Для большинства сценариев хватает WAL + busy_timeout.
 """
 from django.db.backends.signals import connection_created
 from django.dispatch import receiver

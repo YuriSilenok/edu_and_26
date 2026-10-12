@@ -60,14 +60,9 @@ DATABASES = {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "trainer.db",
         "OPTIONS": {
-            # Увеличенный таймаут: если база занята другим писателем, ждём
-            # до 30 секунд, а не падаем сразу.
+            # Ждём до 30 секунд, если база занята другим писателем,
+            # а не падаем сразу с "database is locked".
             "timeout": 30,
-            # transaction_mode=IMMEDIATE заставляет каждую транзакцию сразу
-            # захватывать write-lock, а не ждать до первой записи. Это
-            # устраивает конкурентов в очередь вместо мгновенного падения
-            # с "database is locked".
-            "transaction_mode": "IMMEDIATE",
         },
     }
 }
