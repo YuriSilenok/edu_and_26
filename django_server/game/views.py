@@ -590,3 +590,53 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
             updated += 1
 
     return JsonResponse({"updated": updated})
+
+# ---------------------------------------------------------------------------
+# GET /api/questions/next?fingerprint=...&after_id=...
+#
+# Возвращает ОДИН следующий по возрастанию id включённый вопрос предмета
+# устройства. Если после after_id вопросов нет — отдаёт {"question": null}
+# с кодом 200. Клиент такой ответ трактует как «итерация цикла без
+# результата» и продолжает цикл.
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET"])
+def api_questions_next(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_device(fingerprint)
+    if dev is None:
+        return _err(404, "Устройство не зарегистрировано")
+
+    try:
+        after_id = int(request.GET.get("after_id", "0"))
+    except (TypeError, ValueError):
+        after_id = 0
+    if after_id < 0:
+        after_id = 0
+
+    if dev.subject_id:
+        base_qs = Question.objects.filter(
+            enabled=True, topic__subject_id=dev.subject_id
+        )
+    else:
+        base_qs = Question.objects.none()
+
+    q = base_qs.filter(id__gt=after_id).order_by("id").first()
+    if q is None:
+        return JsonResponse({"question": None})
+
+    w = device_weight(dev, q)
+    return JsonResponse(
+        {
+            "question": {
+                "question_id": q.id,
+                "text": q.text,
+                "correct_answer": q.correct_answer,
+                "weight": w,
+                "minutes": max(1, w),
+                "topic_name": q.topic.name if q.topic else None,
+            }
+        }
+    )

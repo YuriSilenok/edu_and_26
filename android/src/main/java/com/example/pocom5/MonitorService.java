@@ -131,13 +131,13 @@ public class MonitorService extends Service {
         widgetTickTask = new Runnable() {
             @Override
             public void run() {
-                long until = AccessState.getUnlockUntil(MonitorService.this);
-                long now = System.currentTimeMillis();
-                if (isScreenOn()) {
-                    CountdownWidgetProvider.updateAll(MonitorService.this);
-                    if (until > now && handler != null) {
-                        try { handler.postDelayed(widgetTickTask, 1000); } catch (Exception e) { }
-                    }
+                if (!isScreenOn()) return;   // экран погас — тик самозавершится,
+                                            // resumeWidgetTick() запустит заново
+
+                CountdownWidgetProvider.updateAll(MonitorService.this);
+
+                if (handler != null) {
+                    try { handler.postDelayed(widgetTickTask, 1000); } catch (Exception e) { }
                 }
             }
         };
@@ -150,6 +150,9 @@ public class MonitorService extends Service {
                         scheduleNextCheck();
                         CountdownWidgetProvider.updateAll(MonitorService.this);
                         try { handler.post(checkTask); } catch (Exception e) { }
+                        // Если тик виджета умер на нуле — оживляем его: пользователь
+                        // только что продлил доступ (или, наоборот, время обнулилось).
+                        resumeWidgetTick();
                     }
                 }
             };

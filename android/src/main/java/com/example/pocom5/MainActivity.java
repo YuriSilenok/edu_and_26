@@ -477,7 +477,18 @@ public class MainActivity extends Activity {
         if (hasFingerprint) {
             applyLocalStateAndShow();
             if (Server.isNetworkAvailable(this)) {
-                launchBackgroundSync("startup");
+                // 1. Догружаем кэш вопросов (до 200, до 10 итераций).
+                new Thread(new Runnable() {
+                    public void run() {
+                        try {
+                            QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
+                        } catch (Exception ignored) { }
+                    }
+                }).start();
+                // 2. Параллельно — «синхронизация» (Toast + фоновый поток
+                //    для догрузки и отправки весов по триггеру «1 минута»).
+                //    Здесь можно оставить как было:
+                // launchBackgroundSync("startup");
             }
             return;
         }
@@ -573,10 +584,8 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
-                // Только обновление кэша вопросов (и подмешивание серверных весов).
-                // Никаких запросов, влияющих на таймер.
                 try {
-                    QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
+                    QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
                 } catch (Exception ignored) { }
             }
         }).start();
@@ -688,7 +697,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     public void run() {
                         Toast.makeText(MainActivity.this,
-                                "Все вопросы уже показаны за последние 24 часа.\n"
+                                "Все вопросы уже показаны за последний час.\n"
                                         + "Следующий появится через "
                                         + formatRemaining(remain),
                                 Toast.LENGTH_LONG).show();
@@ -1089,8 +1098,11 @@ public class MainActivity extends Activity {
 
         long msPause = 1000;
         if (!correct) {
-            long timerMinutes = Math.max(0, (unlockUntil - System.currentTimeMillis()) / 60000);
-            msPause = Math.max(5000, timerMinutes / 10 * 1000L);
+            int newWeight = 1;
+            if (ar != null && ar.has("new_weight")) {
+                newWeight = Math.max(1, ar.optInt("new_weight", 1));
+            }
+            msPause = newWeight * 1000L;
         }
         final long fMsPause = msPause;
 
@@ -1213,7 +1225,7 @@ public class MainActivity extends Activity {
             int minutes = questionRewardMinutes(found);
 
             // Обновляем локальный вес по результату ответа.
-            QuestionStore.applyAnswerToLocalWeight(MainActivity.this, qid, correct);
+            int newWeight = QuestionStore.applyAnswerToLocalWeight(MainActivity.this, qid, correct);
 
             if (correct) {
                 long now = System.currentTimeMillis();
@@ -1233,6 +1245,7 @@ public class MainActivity extends Activity {
             result.put("correct_answer", correctAnswer);
             JSONObject ar = new JSONObject();
             ar.put("added_minutes", correct ? minutes : 0);
+            ar.put("new_weight", newWeight); 
             result.put("answer_result", ar);
             result.put("next_question", pickOfflineQuestion());
             return result;
