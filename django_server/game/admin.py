@@ -36,16 +36,6 @@ class QuestionInline(admin.TabularInline):
     show_change_link = True
 
 
-class DeviceWeightInline(admin.TabularInline):
-    model = DeviceWeight
-    extra = 0
-    fields = ("question", "weight", "updated_at")
-    readonly_fields = ("updated_at",)
-    autocomplete_fields = ("question",)
-    verbose_name = "Вес"
-    verbose_name_plural = "Персональные веса вопросов"
-
-
 # ---------------------------------------------------------------------------
 # Предметы
 # ---------------------------------------------------------------------------
@@ -124,7 +114,7 @@ class DeviceAdmin(admin.ModelAdmin):
     autocomplete_fields = ("subject", "topic")
     readonly_fields = ("fingerprint", "created_at")
     ordering = ("-id",)
-    inlines = [DeviceWeightInline]
+    # inlines = [DeviceWeightInline]   ← убрано
     fieldsets = (
         (None, {
             "fields": ("name", "fingerprint", "created_at"),
