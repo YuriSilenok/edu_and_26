@@ -576,20 +576,56 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     else:
         return _err(422, "weights must be a dict or list")
 
-    updated = 0
-    with transaction.atomic():
-        for qid, w in pairs:
-            w = min(max(int(w), MIN_WEIGHT), 1000)
-            if not Question.objects.filter(id=qid).exists():
-                continue
-            DeviceWeight.objects.update_or_create(
+    if not pairs:
+        return JsonResponse({"updated": 0})
+
+    # Отсекаем несуществующие вопросы одним запросом.
+    incoming_ids = list({qid for qid, _ in pairs})
+    valid_ids = set(
+        Question.objects.filter(id__in=incoming_ids)
+        .values_list("id", flat=True)
+    )
+    pairs = [(qid, w) for qid, w in pairs if qid in valid_ids]
+    if not pairs:
+        return JsonResponse({"updated": 0})
+
+    # Нормализуем веса.
+    pairs = [(qid, min(max(int(w), MIN_WEIGHT), 1000)) for qid, w in pairs]
+
+    # Одним запросом достаём уже существующие веса для этого устройства.
+    existing = {
+        r.question_id: r
+        for r in DeviceWeight.objects.filter(
+            device_id=dev.id, question_id__in=[qid for qid, _ in pairs]
+        )
+    }
+
+    to_create = []
+    to_update = []
+    now = dt.datetime.now()
+    for qid, w in pairs:
+        row = existing.get(qid)
+        if row is None:
+            to_create.append(DeviceWeight(
                 device_id=dev.id,
                 question_id=qid,
-                defaults={"weight": w},
-            )
-            updated += 1
+                weight=w,
+                updated_at=now,
+            ))
+        elif row.weight != w:
+            row.weight = w
+            row.updated_at = now
+            to_update.append(row)
 
-    return JsonResponse({"updated": updated})
+    with transaction.atomic():
+        if to_create:
+            DeviceWeight.objects.bulk_create(to_create, batch_size=500)
+        if to_update:
+            DeviceWeight.objects.bulk_update(
+                to_update, ["weight", "updated_at"], batch_size=500
+            )
+
+    return JsonResponse({"updated": len(to_create) + len(to_update)})
 
 # ---------------------------------------------------------------------------
 # GET /api/questions/next?fingerprint=...&after_id=...

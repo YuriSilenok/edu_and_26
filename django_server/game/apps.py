@@ -9,3 +9,5 @@ class GameConfig(AppConfig):
     def ready(self):
         # регистрируем post_migrate-хук для наполнения стартовыми данными
         from . import signals  # noqa: F401
+        # включаем WAL для SQLite
+        from . import sqlite_pragmas  # noqa: F401

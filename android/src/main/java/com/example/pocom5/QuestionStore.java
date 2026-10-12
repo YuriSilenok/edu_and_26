@@ -274,14 +274,30 @@ public class QuestionStore {
     // Отправка весов на сервер
     // ==================================================================
 
+    /** Отправить на сервер ТОЛЬКО те веса, что изменились локально
+     *  и ещё не были отправлены. После успеха очищаем dirty-множество. */
     public static boolean pushWeightsNow(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
         try {
+            java.util.Set<String> dirty = loadDirtySet(ctx);
+            if (dirty.isEmpty()) return true;   // нечего отправлять
+
             JSONObject local = loadWeightsMap(ctx);
-            if (local.length() == 0) return true;
+            JSONObject payload = new JSONObject();
+            for (String key : dirty) {
+                if (local.has(key)) {
+                    payload.put(key, local.optInt(key, DEFAULT_WEIGHT));
+                }
+            }
+            if (payload.length() == 0) {
+                // Ничего валидного в dirty нет — просто чистим.
+                saveDirtySet(ctx, new java.util.HashSet<String>());
+                return true;
+            }
+
             JSONObject body = new JSONObject();
             body.put("fingerprint", fingerprint);
-            body.put("weights", local);
+            body.put("weights", payload);
             Server.post("/api/weights", body);
             saveDirtySet(ctx, new java.util.HashSet<String>());
             return true;
