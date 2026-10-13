@@ -370,9 +370,12 @@ public class QuestionStore {
     /**
      * Выбор следующего вопроса:
      *   1. Убираем показанные менее 1 часа назад.
-     *   2. Среди оставшихся — максимальный локальный вес.
-     *   3. Среди вопросов с максимальным весом — наименьший question_id.
-     *   4. Помечаем как показанный.
+     *   2. Определяем максимальный локальный вес среди оставшихся.
+     *   3. Оставляем только вопросы с этим максимальным весом.
+     *   4. Сортируем их по question_id по возрастанию.
+     *   5. Берём первые 20 (или меньше, если их меньше).
+     *   6. Случайно выбираем один из этой двадцатки.
+     *   7. Помечаем как показанный.
      */
     public static JSONObject pickNext(Context ctx) {
         try {
@@ -382,6 +385,7 @@ public class QuestionStore {
             final java.util.Map<String, Long> shown = loadShownMap(ctx);
             long now = System.currentTimeMillis();
 
+            // 1. Кандидаты: не показывались ни разу или показывались >= 1 часа назад.
             java.util.List<JSONObject> candidates = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < cache.length(); i++) {
                 JSONObject q = cache.optJSONObject(i);
@@ -394,6 +398,7 @@ public class QuestionStore {
 
             JSONObject weightsMap = loadWeightsMap(ctx);
 
+            // 2. Максимальный вес среди кандидатов.
             int maxWeight = Integer.MIN_VALUE;
             for (int i = 0; i < candidates.size(); i++) {
                 JSONObject q = candidates.get(i);
@@ -406,20 +411,39 @@ public class QuestionStore {
                 if (w > maxWeight) maxWeight = w;
             }
 
-            JSONObject best = null;
-            int bestId = Integer.MAX_VALUE;
+            // 3. Оставляем только вопросы с максимальным весом.
+            java.util.List<JSONObject> top = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < candidates.size(); i++) {
                 JSONObject q = candidates.get(i);
-                int qid = q.optInt("question_id", Integer.MAX_VALUE);
+                int qid = q.optInt("question_id", 0);
                 int w = DEFAULT_WEIGHT;
                 String key = String.valueOf(qid);
                 if (weightsMap.has(key)) {
                     w = Math.max(MIN_WEIGHT, weightsMap.optInt(key, DEFAULT_WEIGHT));
                 }
-                if (w != maxWeight) continue;
-                if (qid < bestId) { bestId = qid; best = q; }
+                if (w == maxWeight) top.add(q);
             }
-            if (best == null) return null;
+            if (top.isEmpty()) return null;
+
+            // 4. Сортировка по question_id возрастанию.
+            java.util.Collections.sort(top, new java.util.Comparator<JSONObject>() {
+                @Override
+                public int compare(JSONObject a, JSONObject b) {
+                    return Integer.compare(
+                            a.optInt("question_id", 0),
+                            b.optInt("question_id", 0));
+                }
+            });
+
+            // 5. Первые 20 (или все, если их меньше).
+            int limit = Math.min(20, top.size());
+            java.util.List<JSONObject> pool = top.subList(0, limit);
+
+            // 6. Случайный выбор из двадцатки.
+            int idx = (int) (Math.random() * pool.size());
+            JSONObject best = pool.get(idx);
+
+            // 7. Помечаем как показанный.
             markQuestionShown(ctx, best.optInt("question_id"));
             return best;
         } catch (Exception e) {
