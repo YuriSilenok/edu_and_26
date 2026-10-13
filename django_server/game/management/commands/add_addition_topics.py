@@ -1,4 +1,4 @@
-"""Добавляет в предмет «Математика» две темы сложения и генерирует вопросы.
+"""Добавляет в предмет «Математика» темы умножения, деления и сложения.
 
 Запуск:
     python manage.py add_addition_topics
@@ -20,8 +20,8 @@ BATCH_SIZE = 500
 
 class Command(BaseCommand):
     help = (
-        "Добавляет темы «Сложение двузначного и однозначного» и "
-        "«Сложение двузначного и двузначного» со сгенерированными вопросами"
+        "Добавляет темы: таблица умножения, деление (обратные примеры), "
+        "сложение двузначного с однозначным и двузначного с двузначным"
     )
 
     def handle(self, *args, **options):
@@ -33,18 +33,50 @@ class Command(BaseCommand):
             ))
             return
 
-        # 1) Двузначное + однозначное: 10..99 + 0..9  → 900 вопросов
+        # 1) Таблица умножения: множители 1..9 → 81 вопрос
+        self._ensure_topic(
+            subject=subject,
+            name="Таблица умножения",
+            questions=(
+                (f"{a} × {b} =", str(a * b))
+                for a in range(1, 10)
+                for b in range(1, 10)
+            ),
+        )
+
+        # 2) Деление — обратные примеры к таблице умножения.
+        # Для каждого a × b = c генерируем c : a = b.
+        # Второй обратный пример c : b = a получится при паре (b, a).
+        self._ensure_topic(
+            subject=subject,
+            name="Деление (таблица умножения)",
+            questions=(
+                (f"{a * b} : {a} =", str(b))
+                for a in range(1, 10)
+                for b in range(1, 10)
+            ),
+        )
+
+        # 3) Двузначное + однозначное: 10..99 + 1..9 → 810 вопросов
         self._ensure_topic(
             subject=subject,
             name="Сложение двузначного и однозначного",
-            pairs=((a, b) for a in range(10, 100) for b in range(0, 10)),
+            questions=(
+                (f"{a} + {b} =", str(a + b))
+                for a in range(10, 100)
+                for b in range(1, 10)
+            ),
         )
 
-        # 2) Двузначное + двузначное: 10..99 + 10..99 → 8100 вопросов
+        # 4) Двузначное + двузначное: 10..99 + 10..99 → 8100 вопросов
         self._ensure_topic(
             subject=subject,
             name="Сложение двузначного и двузначного",
-            pairs=((a, b) for a in range(10, 100) for b in range(10, 100)),
+            questions=(
+                (f"{a} + {b} =", str(a + b))
+                for a in range(10, 100)
+                for b in range(10, 100)
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -58,11 +90,9 @@ class Command(BaseCommand):
         )
         return (last.order_index + 1) if last else 0
 
-    def _ensure_topic(self, subject, name: str, pairs) -> None:
+    def _ensure_topic(self, subject, name: str, questions) -> None:
         if Topic.objects.filter(subject=subject, name=name).exists():
-            self.stdout.write(
-                f"Тема «{name}» уже существует — пропускаем"
-            )
+            self.stdout.write(f"Тема «{name}» уже существует — пропускаем")
             return
 
         order_index = self._next_order_index(subject)
@@ -77,12 +107,12 @@ class Command(BaseCommand):
 
             batch = []
             total = 0
-            for a, b in pairs:
+            for text, correct_answer in questions:
                 batch.append(
                     Question(
                         topic=topic,
-                        text=f"{a} + {b} =",
-                        correct_answer=str(a + b),
+                        text=text,
+                        correct_answer=correct_answer,
                         enabled=True,
                     )
                 )
