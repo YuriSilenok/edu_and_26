@@ -69,6 +69,29 @@ def _get_device(fingerprint: str) -> Optional[Device]:
     return Device.objects.filter(fingerprint=fingerprint).first()
 
 
+def _get_or_create_device(fingerprint: str) -> Device:
+    """Найти устройство по отпечатку или создать его.
+
+    Используется в эндпоинтах, где отсутствие записи Device — не ошибка
+    клиента, а сигнал, что БД на сервере сбросили. Повторный вызов с тем же
+    fingerprint идемпотентен; гонка двух параллельных запросов безопасна:
+    get_or_create ловит IntegrityError и делает финальный get.
+    """
+    dev = Device.objects.filter(fingerprint=fingerprint).first()
+    if dev is not None:
+        return dev
+
+    topic = default_topic()
+    dev, _created = Device.objects.get_or_create(
+        fingerprint=fingerprint,
+        defaults={
+            "subject_id": topic.subject_id if topic else None,
+            "topic_id": topic.id if topic else None,
+        },
+    )
+    return dev
+
+
 def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[str, Any]:
     per_w = device_weight(device, q)
     return {
@@ -628,29 +651,39 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"updated": len(to_create) + len(to_update)})
 
 # ---------------------------------------------------------------------------
-# GET /api/questions/next?fingerprint=...&after_id=...
+# GET /api/questions/batch?fingerprint=...&from_id=...&count=10
 #
-# Возвращает ОДИН следующий по возрастанию id включённый вопрос предмета
-# устройства. Если после after_id вопросов нет — отдаёт {"question": null}
-# с кодом 200. Клиент такой ответ трактует как «итерация цикла без
-# результата» и продолжает цикл.
+# Возвращает пачку включённых вопросов предмета устройства, начиная с
+# id >= from_id, в порядке возрастания id. Количество ограничено count
+# (по умолчанию 10, максимум 100). Признак «есть ещё» — has_more; клиенту
+# также отдаётся next_from_id, который надо подставить в следующий запрос.
+#
+# Если устройства с таким fingerprint ещё нет — оно создаётся на месте
+# (см. _get_or_create_device): клиент не должен получать 404 после сброса БД.
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
-def api_questions_next(request: HttpRequest) -> JsonResponse:
+def api_questions_batch(request: HttpRequest) -> JsonResponse:
     fingerprint = request.GET.get("fingerprint")
     if not fingerprint:
         return _err(422, "field required: fingerprint")
 
-    dev = _get_device(fingerprint)
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(fingerprint)
 
     try:
-        after_id = int(request.GET.get("after_id", "0"))
+        from_id = int(request.GET.get("from_id", "0"))
     except (TypeError, ValueError):
-        after_id = 0
-    if after_id < 0:
-        after_id = 0
+        from_id = 0
+    if from_id < 0:
+        from_id = 0
+
+    try:
+        count = int(request.GET.get("count", "10"))
+    except (TypeError, ValueError):
+        count = 10
+    if count <= 0:
+        count = 10
+    if count > 100:
+        count = 100
 
     if dev.subject_id:
         base_qs = Question.objects.filter(
@@ -659,14 +692,27 @@ def api_questions_next(request: HttpRequest) -> JsonResponse:
     else:
         base_qs = Question.objects.none()
 
-    q = base_qs.filter(id__gt=after_id).order_by("id").first()
-    if q is None:
-        return JsonResponse({"question": None})
+    # Берём count+1 — чтобы отличить «ровно страница» от «есть ещё».
+    page = list(base_qs.filter(id__gte=from_id).order_by("id")[: count + 1])
+    has_more = len(page) > count
+    if has_more:
+        page = page[:count]
 
-    w = device_weight(dev, q)
-    return JsonResponse(
-        {
-            "question": {
+    q_ids = [q.id for q in page]
+    weight_map = {}
+    if q_ids:
+        weight_map = {
+            r.question_id: max(int(r.weight), MIN_WEIGHT)
+            for r in DeviceWeight.objects.filter(
+                device_id=dev.id, question_id__in=q_ids
+            )
+        }
+
+    payload = []
+    for q in page:
+        w = weight_map.get(q.id, DEFAULT_WEIGHT)
+        payload.append(
+            {
                 "question_id": q.id,
                 "text": q.text,
                 "correct_answer": q.correct_answer,
@@ -674,5 +720,14 @@ def api_questions_next(request: HttpRequest) -> JsonResponse:
                 "minutes": max(1, w),
                 "topic_name": q.topic.name if q.topic else None,
             }
+        )
+
+    next_from_id = (page[-1].id + 1) if page else from_id
+
+    return JsonResponse(
+        {
+            "questions": payload,
+            "next_from_id": next_from_id,
+            "has_more": has_more,
         }
     )

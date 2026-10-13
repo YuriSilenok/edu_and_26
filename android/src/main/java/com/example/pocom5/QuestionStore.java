@@ -44,7 +44,7 @@ public class QuestionStore {
     private static final int MAX_WEIGHT = 1000;
 
     private static final int MAX_CACHE_SIZE = 200;
-    private static final int TOPUP_MAX_ITERATIONS = 10;
+    private static final int TOPUP_MAX_ITERATIONS = 20;
 
     private static volatile JSONArray sMemoryCache = null;
     private static final Object sCacheLock = new Object();
@@ -96,13 +96,24 @@ public class QuestionStore {
         catch (Exception e) { return 0; }
     }
 
-    public static long getLastLoadedId(Context ctx) {
-        try { return prefs(ctx).getLong(KEY_LAST_LOADED_ID, 0L); }
-        catch (Exception e) { return 0L; }
+    public static long getNextLoadId(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        if (sp.contains(KEY_NEXT_LOAD_ID)) {
+            return sp.getLong(KEY_NEXT_LOAD_ID, 0L);
+        }
+        // Миграция со старого формата: там хранился «последний загруженный id»,
+        // а нам нужен «id, с которого начинать следующий запрос» — то есть +1.
+        if (sp.contains(KEY_LAST_LOADED_ID)) {
+            long last = sp.getLong(KEY_LAST_LOADED_ID, 0L);
+            long next = last + 1;
+            sp.edit().putLong(KEY_NEXT_LOAD_ID, next).apply();
+            return next;
+        }
+        return 0L;
     }
 
-    private static void setLastLoadedId(Context ctx, long id) {
-        try { prefs(ctx).edit().putLong(KEY_LAST_LOADED_ID, id).apply(); }
+    private static void setNextLoadId(Context ctx, long id) {
+        try { prefs(ctx).edit().putLong(KEY_NEXT_LOAD_ID, id).apply(); }
         catch (Exception e) { }
     }
 
@@ -110,6 +121,13 @@ public class QuestionStore {
         try {
             JSONArray cache = loadCache(ctx);
             if (cache.length() >= MAX_CACHE_SIZE) return false;
+            int newId = q.optInt("question_id", 0);
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject existing = cache.optJSONObject(i);
+                if (existing != null && existing.optInt("question_id", 0) == newId) {
+                    return false;   // уже есть — не дублируем
+                }
+            }
             cache.put(q);
             saveCache(ctx, cache);
             return true;
@@ -137,28 +155,43 @@ public class QuestionStore {
             if (getCachedCount(ctx) >= MAX_CACHE_SIZE) break;
             if (!Server.isNetworkAvailable(ctx)) break;
 
-            long afterId = getLastLoadedId(ctx);
+            long fromId = getNextLoadId(ctx);
             try {
                 JSONObject resp = Server.get(
-                        "/api/questions/next?fingerprint=" + fingerprint
-                                + "&after_id=" + afterId);
-                JSONObject q = resp.optJSONObject("question");
-                if (q == null) {
-                    // Сервер вернул «нет вопроса» — цикл НЕ прерывается,
-                    // просто переходим к следующей итерации.
-                    continue;
+                        "/api/questions/batch?fingerprint=" + fingerprint
+                                + "&from_id=" + fromId
+                                + "&count=" + QUESTIONS_PER_REQUEST);
+
+                JSONArray arr = resp.optJSONArray("questions");
+                if (arr == null || arr.length() == 0) {
+                    // Вопросов больше нет — выходим из цикла.
+                    break;
                 }
-                if (appendToCache(ctx, q)) {
-                    long id = q.optLong("question_id", afterId);
-                    setLastLoadedId(ctx, id);
-                    int w = q.optInt("weight", DEFAULT_WEIGHT);
-                    if (w != DEFAULT_WEIGHT) {
-                        saveServerWeight(ctx, (int) id, w);
+
+                long lastId = fromId;
+                for (int j = 0; j < arr.length(); j++) {
+                    JSONObject q = arr.optJSONObject(j);
+                    if (q == null) continue;
+                    if (appendToCache(ctx, q)) {
+                        long id = q.optLong("question_id", 0);
+                        if (id > lastId) lastId = id;
+                        int w = q.optInt("weight", DEFAULT_WEIGHT);
+                        if (w != DEFAULT_WEIGHT) {
+                            saveServerWeight(ctx, (int) id, w);
+                        }
+                    } else {
+                        long id = q.optLong("question_id", 0);
+                        if (id > lastId) lastId = id;
                     }
                 }
+
+                long nextFromId = resp.optLong("next_from_id", lastId + 1);
+                setNextLoadId(ctx, nextFromId);
+
+                if (!resp.optBoolean("has_more", false)) break;
             } catch (Exception e) {
-                // Сетевая ошибка — цикл НЕ прерывается.
-                continue;
+                // Сетевая ошибка — выходим, повторим при следующем запуске.
+                break;
             }
         }
     }
