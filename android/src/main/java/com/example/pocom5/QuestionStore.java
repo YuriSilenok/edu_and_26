@@ -46,6 +46,9 @@ public class QuestionStore {
     private static final int MAX_CACHE_SIZE = 200;
     private static final int TOPUP_MAX_ITERATIONS = 20;
 
+    private static final String KEY_NEXT_LOAD_ID = "topup_next_id";
+    private static final int QUESTIONS_PER_REQUEST = 10;
+
     private static volatile JSONArray sMemoryCache = null;
     private static final Object sCacheLock = new Object();
 
