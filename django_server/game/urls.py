@@ -8,7 +8,8 @@ urlpatterns = [
     path("questions/answer", views.api_questions_answer),
     path("questions/sync", views.api_questions_sync),
     path("questions/cache", views.api_questions_cache),
-    path("questions/batch", views.api_questions_batch),   # ← новое
+    path("questions/batch", views.api_questions_batch),      # пачка вопросов
+    path("questions/max_id", views.api_questions_max_id),    # верхняя граница id
     path("weights", views.api_weights),
     path("state", views.api_state),
 ]

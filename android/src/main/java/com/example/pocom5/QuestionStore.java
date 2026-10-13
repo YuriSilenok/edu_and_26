@@ -11,13 +11,15 @@ import org.json.JSONObject;
  * АРХИТЕКТУРА:
  *   - Клиент — единственный источник правды по таймеру и по весам.
  *   - Сервер хранит только веса, которые ему присылает клиент.
- *   - Кэш вопросов пополняется по одному: /api/questions/next.
- *   - В кэше не больше 200 вопросов; при старте, если вопросов меньше,
- *     клиент делает до 10 догрузок.
+ *   - Кэш пополняется пачками по 10 вопросов: /api/questions/batch.
+ *   - В кэше не больше 200 вопросов; за один запуск приложения клиент
+ *     делает не более одной успешной пачки, чтобы не заваливать сервер
+ *     двадцатью запросами подряд.
  *
  * КЛЮЧИ (SharedPreferences "offline_cache"):
  *   "questions_cache"          — JSON-массив вопросов (до 200)
- *   "topup_last_id"            — long, id последнего успешно загруженного вопроса
+ *   "topup_next_id"            — long, id, с которого начинать следующий запрос
+ *   "topup_last_id"            — long, устаревший ключ (для миграции)
  *   "question_weights"         — {qid: weight}, локальные веса
  *   "question_weights_dirty"   — [qid, ...], изменённые локально
  *   "weights_pushed_for"       — для какого unlockUntil уже пушили
@@ -29,7 +31,8 @@ public class QuestionStore {
     private static final String PREFS_OFFLINE = "offline_cache";
 
     private static final String KEY_CACHE = "questions_cache";
-    private static final String KEY_LAST_LOADED_ID = "topup_last_id";
+    private static final String KEY_LAST_LOADED_ID = "topup_last_id";   // старый, для миграции
+    private static final String KEY_NEXT_LOAD_ID = "topup_next_id";     // новый
 
     private static final String KEY_WEIGHTS = "question_weights";
     private static final String KEY_WEIGHTS_DIRTY = "question_weights_dirty";
@@ -44,10 +47,8 @@ public class QuestionStore {
     private static final int MAX_WEIGHT = 1000;
 
     private static final int MAX_CACHE_SIZE = 200;
-    private static final int TOPUP_MAX_ITERATIONS = 20;
-
-    private static final String KEY_NEXT_LOAD_ID = "topup_next_id";
     private static final int QUESTIONS_PER_REQUEST = 10;
+    private static final int MAX_GAP_ATTEMPTS = 10;
 
     private static volatile JSONArray sMemoryCache = null;
     private static final Object sCacheLock = new Object();
@@ -140,62 +141,79 @@ public class QuestionStore {
     }
 
     /**
-     * Пополняет кэш вопросами с сервера. Вызывается при старте приложения.
+     * Пополняет кэш РОВНО ОДНОЙ успешной пачкой за запуск приложения.
      *
-     *   - если вопросов уже >= 200 — ничего не делает;
-     *   - иначе делает до 10 итераций; на каждой итерации просит у сервера
-     *     один следующий вопрос (after_id = topup_last_id);
-     *   - если сервер ответил {"question": null} — итерация завершается без
-     *     результата, но цикл не прерывается (продолжаем до 10 итераций);
-     *   - если запрос упал по сети — тоже не прерываем цикл;
-     *   - при успехе обновляет topup_last_id и, если серверный вес отличается
-     *     от дефолтного, кладёт его в локальную карту весов.
+     * Алгоритм:
+     *   1. Запрашиваем у сервера максимальный id доступного вопроса (max_id).
+     *   2. Если наш локальный курсор next_from_id > max_id — качать нечего.
+     *   3. Просим пачку в QUESTIONS_PER_REQUEST вопросов начиная с курсора.
+     *   4. Если пачка непустая — добавляем в кэш, обновляем курсор и
+     *      ОСТАНАВЛИВАЕМСЯ. Дальше — только при следующем запуске.
+     *   5. Если пачка пустая (пропуски в id) — сдвигаем курсор по подсказке
+     *      сервера и пробуем снова, но не более MAX_GAP_ATTEMPTS раз.
      */
     public static void topUpQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
+        if (!Server.isNetworkAvailable(ctx)) return;
+        if (getCachedCount(ctx) >= MAX_CACHE_SIZE) return;
 
-        for (int i = 0; i < TOPUP_MAX_ITERATIONS; i++) {
-            if (getCachedCount(ctx) >= MAX_CACHE_SIZE) break;
-            if (!Server.isNetworkAvailable(ctx)) break;
+        // 1. Верхняя граница.
+        long maxId;
+        try {
+            JSONObject maxResp = Server.get(
+                    "/api/questions/max_id?fingerprint=" + fingerprint);
+            maxId = maxResp.optLong("max_id", 0);
+        } catch (Exception e) {
+            return;   // сеть/сервер недоступны — попробуем при следующем запуске
+        }
 
-            long fromId = getNextLoadId(ctx);
+        // 2. Ничего нового после нашего курсора.
+        if (maxId <= 0) return;
+        if (getNextLoadId(ctx) > maxId) return;
+
+        // 3–5. Одна успешная пачка.
+        for (int attempt = 0; attempt < MAX_GAP_ATTEMPTS; attempt++) {
+            if (getCachedCount(ctx) >= MAX_CACHE_SIZE) return;
+            if (!Server.isNetworkAvailable(ctx)) return;
+
+            long askFrom = getNextLoadId(ctx);
+            if (askFrom > maxId) return;
+
+            JSONObject resp;
             try {
-                JSONObject resp = Server.get(
+                resp = Server.get(
                         "/api/questions/batch?fingerprint=" + fingerprint
-                                + "&from_id=" + fromId
+                                + "&from_id=" + askFrom
                                 + "&count=" + QUESTIONS_PER_REQUEST);
+            } catch (Exception e) {
+                return;
+            }
 
-                JSONArray arr = resp.optJSONArray("questions");
-                if (arr == null || arr.length() == 0) {
-                    // Вопросов больше нет — выходим из цикла.
-                    break;
-                }
-
-                long lastId = fromId;
+            JSONArray arr = resp.optJSONArray("questions");
+            if (arr != null && arr.length() > 0) {
+                long lastId = askFrom;
                 for (int j = 0; j < arr.length(); j++) {
                     JSONObject q = arr.optJSONObject(j);
                     if (q == null) continue;
+                    long id = q.optLong("question_id", 0);
+                    if (id > lastId) lastId = id;
                     if (appendToCache(ctx, q)) {
-                        long id = q.optLong("question_id", 0);
-                        if (id > lastId) lastId = id;
                         int w = q.optInt("weight", DEFAULT_WEIGHT);
                         if (w != DEFAULT_WEIGHT) {
                             saveServerWeight(ctx, (int) id, w);
                         }
-                    } else {
-                        long id = q.optLong("question_id", 0);
-                        if (id > lastId) lastId = id;
                     }
                 }
-
                 long nextFromId = resp.optLong("next_from_id", lastId + 1);
                 setNextLoadId(ctx, nextFromId);
-
-                if (!resp.optBoolean("has_more", false)) break;
-            } catch (Exception e) {
-                // Сетевая ошибка — выходим, повторим при следующем запуске.
-                break;
+                return;   // ← успех: одна пачка за запуск, выходим
             }
+
+            // Пачка пуста. Сдвигаемся по подсказке сервера либо на +count.
+            long hint = resp.optLong("next_from_id", 0);
+            if (hint <= askFrom) hint = askFrom + QUESTIONS_PER_REQUEST;
+            if (hint > maxId) return;
+            setNextLoadId(ctx, hint);
         }
     }
 

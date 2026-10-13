@@ -6,6 +6,10 @@
 /api/questions/cache поддерживает постраничную отдачу (offset/limit) и
 режим meta_only=1, чтобы клиент мог проверить «изменилось ли что-то» до
 полной перекачки кэша.
+
+/api/questions/batch отдаёт пачку вопросов по (from_id, count).
+/api/questions/max_id отдаёт максимальный доступный id вопроса предмета —
+клиент использует его как верхнюю границу при дозагрузке кэша.
 """
 from __future__ import annotations
 
@@ -73,8 +77,9 @@ def _get_or_create_device(fingerprint: str) -> Device:
     """Найти устройство по отпечатку или создать его.
 
     Используется в эндпоинтах, где отсутствие записи Device — не ошибка
-    клиента, а сигнал, что БД на сервере сбросили. Повторный вызов с тем же
-    fingerprint идемпотентен; гонка двух параллельных запросов безопасна:
+    клиента, а сигнал, что БД на сервере сбросили. Регистрация идемпотентна:
+    повторный вызов с тем же fingerprint просто вернёт существующую запись.
+    Гонка двух параллельных запросов с одним fingerprint безопасна —
     get_or_create ловит IntegrityError и делает финальный get.
     """
     dev = Device.objects.filter(fingerprint=fingerprint).first()
@@ -195,9 +200,7 @@ def api_questions_start(request: HttpRequest) -> JsonResponse:
     if err:
         return err
 
-    dev = _get_device(body["fingerprint"])
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(body["fingerprint"])
 
     topic = Topic.objects.filter(id=dev.topic_id).first() if dev.topic_id else None
     if topic is None or not topic.enabled:
@@ -235,9 +238,7 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
     if err:
         return err
 
-    dev = _get_device(body["fingerprint"])
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(body["fingerprint"])
 
     q: Optional[Question] = None
     show: Optional[QuestionShow] = None
@@ -311,9 +312,7 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
     if err:
         return err
 
-    dev = _get_device(body["fingerprint"])
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(body["fingerprint"])
 
     items = body.get("items") or []
 
@@ -402,9 +401,7 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
     if not fingerprint:
         return _err(422, "field required: fingerprint")
 
-    dev = _get_device(fingerprint)
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(fingerprint)
 
     if dev.subject_id:
         base_qs = Question.objects.filter(
@@ -499,9 +496,7 @@ def api_state(request: HttpRequest) -> JsonResponse:
     if not fingerprint:
         return _err(422, "field required: fingerprint")
 
-    dev = _get_device(fingerprint)
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(fingerprint)
 
     return JsonResponse(
         {
@@ -542,9 +537,7 @@ def _api_weights_get(request: HttpRequest) -> JsonResponse:
     if not fingerprint:
         return _err(422, "field required: fingerprint")
 
-    dev = _get_device(fingerprint)
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(fingerprint)
 
     ids_param = (request.GET.get("question_ids") or "").strip()
     qids = []
@@ -578,9 +571,7 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     if err:
         return err
 
-    dev = _get_device(body["fingerprint"])
-    if dev is None:
-        return _err(404, "Устройство не зарегистрировано")
+    dev = _get_or_create_device(body["fingerprint"])
 
     weights = body.get("weights") or {}
     if isinstance(weights, dict):
@@ -650,13 +641,16 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
 
     return JsonResponse({"updated": len(to_create) + len(to_update)})
 
+
 # ---------------------------------------------------------------------------
 # GET /api/questions/batch?fingerprint=...&from_id=...&count=10
 #
 # Возвращает пачку включённых вопросов предмета устройства, начиная с
 # id >= from_id, в порядке возрастания id. Количество ограничено count
-# (по умолчанию 10, максимум 100). Признак «есть ещё» — has_more; клиенту
-# также отдаётся next_from_id, который надо подставить в следующий запрос.
+# (по умолчанию 10, максимум 100). Поле max_id — верхняя граница id
+# вопросов предмета (0, если вопросов нет); next_from_id — id, с которого
+# нужно запрашивать следующую пачку; has_more — информационное, есть ли
+# ещё вопросы после отданной пачки.
 #
 # Если устройства с таким fingerprint ещё нет — оно создаётся на месте
 # (см. _get_or_create_device): клиент не должен получать 404 после сброса БД.
@@ -692,6 +686,8 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
     else:
         base_qs = Question.objects.none()
 
+    max_id = base_qs.aggregate(m=Max("id"))["m"] or 0
+
     # Берём count+1 — чтобы отличить «ровно страница» от «есть ещё».
     page = list(base_qs.filter(id__gte=from_id).order_by("id")[: count + 1])
     has_more = len(page) > count
@@ -722,12 +718,42 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
             }
         )
 
-    next_from_id = (page[-1].id + 1) if page else from_id
+    if page:
+        next_from_id = page[-1].id + 1
+    else:
+        next_from_id = from_id
 
     return JsonResponse(
         {
             "questions": payload,
             "next_from_id": next_from_id,
             "has_more": has_more,
+            "max_id": max_id,
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/questions/max_id?fingerprint=...
+#
+# Отдаёт максимальный id включённого вопроса в предмете устройства (0, если
+# вопросов нет). Клиент использует его как «верхнюю границу»: если его
+# собственный курсор уже за пределами max_id, качать нечего.
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET"])
+def api_questions_max_id(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_or_create_device(fingerprint)
+
+    if dev.subject_id:
+        base_qs = Question.objects.filter(
+            enabled=True, topic__subject_id=dev.subject_id
+        )
+    else:
+        base_qs = Question.objects.none()
+
+    max_id = base_qs.aggregate(m=Max("id"))["m"] or 0
+    return JsonResponse({"max_id": max_id})
