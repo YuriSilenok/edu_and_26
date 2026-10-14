@@ -30,10 +30,9 @@ import org.json.JSONObject;
  *   при старте приложения. Никаких отправок «по истечении таймера» нет.
  *
  * ВРЕМЯ ОТВЕТА:
- *   Вместе с каждым item отправляются два поля:
- *     answered_at_ms     — unix-ms (абсолют, удобен для машинной обработки);
- *     answered_at_local  — "yyyy-MM-ddTHH:mm:ss" в локальной зоне клиента
- *                          (чтобы сервер мог сохранить время без конвертаций).
+ *   Клиент передаёт только answered_at_ms (unix-мс). Это абсолютный момент,
+ *   не зависящий от часового пояса устройства. Сервер сам приводит его
+ *   к нужной зоне (см. _parse_answered_at в game/views.py).
  */
 public class QuestionStore {
 
@@ -359,8 +358,6 @@ public class QuestionStore {
         synchronized (sSyncLock) {
             JSONArray items = new JSONArray();
             java.util.Map<String, Integer> tokenToQid = new java.util.HashMap<String, Integer>();
-            java.text.SimpleDateFormat localFmt =
-                    new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
 
             try {
                 JSONArray cache = loadCache(ctx);
@@ -379,16 +376,11 @@ public class QuestionStore {
                     it.put("question_id", qid);
                     it.put("answer_text", q.optString("user_answer_text", ""));
 
-                    // Время ответа — в двух форматах:
-                    //   1) unix-ms (абсолют; пригодится для машинной логики);
-                    //   2) локальная строка "yyyy-MM-ddTHH:mm:ss" в часовом
-                    //      поясе клиента, чтобы сервер сохранил её как есть,
-                    //      без конвертаций между зонами.
+                    // Единственное поле времени — unix-мс. Абсолют, не зависит
+                    // от зоны устройства. Сервер сам приведёт его к нужной зоне.
                     long answeredAtMs = q.optLong("answered_at_ms", 0);
                     if (answeredAtMs > 0) {
                         it.put("answered_at_ms", answeredAtMs);
-                        it.put("answered_at_local",
-                                localFmt.format(new java.util.Date(answeredAtMs)));
                     }
 
                     items.put(it);

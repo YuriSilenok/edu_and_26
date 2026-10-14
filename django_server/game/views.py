@@ -12,9 +12,9 @@
 клиент использует его как верхнюю границу при дозагрузке кэша.
 
 /api/questions/sync принимает пакет офлайн-ответов; время ответа приходит
-от клиента (answered_at_local и answered_at_ms), сервер сохраняет его
-БЕЗ конвертации между часовыми поясами — в БД оказывается ровно то время,
-которое видел ученик на своём устройстве.
+от клиента в виде answered_at_ms (unix-мс, абсолют). Сервер сам приводит
+его к фиксированной зоне CLIENT_TZ_OFFSET и сохраняет как naive datetime —
+в БД оказывается время в зоне клиента, без конвертаций.
 """
 from __future__ import annotations
 
@@ -54,6 +54,16 @@ from .models import (
 )
 
 # ---------------------------------------------------------------------------
+# Часовой пояс клиента
+#
+# Все ученики — в одной зоне. Время ответа приходит как unix-мс (абсолют),
+# а сервер приводит его к этой зоне перед сохранением. Если зона изменится
+# (например, станет UTC+4), достаточно поправить одну строку.
+# ---------------------------------------------------------------------------
+CLIENT_TZ = dt.timezone(dt.timedelta(hours=3))   # МСК, UTC+3
+
+
+# ---------------------------------------------------------------------------
 # Хелперы
 # ---------------------------------------------------------------------------
 def _json(request: HttpRequest) -> Dict[str, Any]:
@@ -82,8 +92,7 @@ def _get_or_create_device(fingerprint: str) -> Device:
     """Найти устройство по отпечатку или создать его.
 
     Используется в эндпоинтах, где отсутствие записи Device — не ошибка
-    клиента, а сигнал, что БД на сервере сбросили. Регистрация идемпотентна:
-    повторный вызов с тем же fingerprint просто вернёт существующую запись.
+    клиента, а сигнал, что БД на сервере сбросили.
     """
     dev = Device.objects.filter(fingerprint=fingerprint).first()
     if dev is not None:
@@ -101,29 +110,20 @@ def _get_or_create_device(fingerprint: str) -> Device:
 
 
 def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
-    """Время ответа, переданное клиентом.
+    """Время ответа, приведённое к CLIENT_TZ как naive datetime.
 
-    Приоритет:
-      1. answered_at_local — строка "yyyy-MM-ddTHH:mm:ss" в ЛОКАЛЬНОЙ зоне
-         клиента. Сохраняем её как наивный datetime БЕЗ конвертаций: в БД
-         будет ровно то время, которое видел ученик.
-      2. answered_at_ms — unix-мс. Конвертируем в наивное локальное время
-         сервера через fromtimestamp (fallback, если локальная строка не
-         пришла или не парсится).
-      3. Не пришло ничего — берём now().
+    Клиент передаёт answered_at_ms (unix-мс, абсолют). Здесь:
+      1. переводим unix-мс в UTC-aware datetime;
+      2. переводим в CLIENT_TZ (МСК);
+      3. снимаем tzinfo → наивный datetime в зоне клиента.
+    В БД попадёт ровно то время, которое ученик видел на своём устройстве
+    (при условии, что устройство тоже в зоне CLIENT_TZ, — а так и есть).
     """
-    local_str = item.get("answered_at_local")
-    if local_str:
-        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
-            try:
-                return dt.datetime.strptime(str(local_str), fmt)
-            except (TypeError, ValueError):
-                continue
-
     ms = item.get("answered_at_ms")
     if ms is not None:
         try:
-            return dt.datetime.fromtimestamp(int(ms) / 1000.0)
+            utc_dt = dt.datetime.fromtimestamp(int(ms) / 1000.0, tz=dt.timezone.utc)
+            return utc_dt.astimezone(CLIENT_TZ).replace(tzinfo=None)
         except (TypeError, ValueError, OSError):
             pass
 
@@ -360,8 +360,7 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             item_qid = item.get("question_id")
             answer_text = item.get("answer_text", "") or ""
 
-            # Время ответа — из тела запроса. Никаких now() на сервере,
-            # если клиент это передал.
+            # Время ответа — из тела запроса, приведено к CLIENT_TZ.
             answered_at = _parse_answered_at(item)
 
             show = _find_show(dev, token) if token else None
@@ -390,7 +389,8 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 
             result = _apply_answer(dev, q, answer_text)
 
-            # Сохраняем время, присланное клиентом, БЕЗ конвертаций.
+            # Сохраняем время, приведённое к зоне клиента. Без tzinfo —
+            # в БД оно лежит как naive и читается как есть.
             show.answered_at = answered_at
             show.save(update_fields=["answered_at"])
 
