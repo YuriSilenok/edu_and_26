@@ -5,6 +5,12 @@
 переделки данных (см. migrate --fake-initial в setup-скриптах).
 
 Русские verbose_name нужны, чтобы в админке всё отображалось по-русски.
+
+ВРЕМЯ:
+  Все «текущие» времена по умолчанию берутся в зоне клиента (МСК, UTC+3)
+  и сохраняются как naïve (USE_TZ=False). Это значит, что в админке они
+  отображаются ровно так, как их видел ученик на своём устройстве, и не
+  требуют конвертаций между часовыми поясами.
 """
 from __future__ import annotations
 
@@ -15,9 +21,14 @@ from django.db import models
 DEFAULT_WEIGHT = 5
 MIN_WEIGHT = 1
 
+# Зона клиента. Все ученики — в одной зоне. Если зона изменится — правится
+# одна строка, и всё, что пишется через _now(), автоматически сдвинется.
+CLIENT_TZ = dt.timezone(dt.timedelta(hours=3))   # МСК, UTC+3
+
 
 def _now():
-    return dt.datetime.now()
+    """Текущее время в зоне клиента (МСК), naïve — как хранит БД."""
+    return dt.datetime.now(CLIENT_TZ).replace(tzinfo=None)
 
 
 class Subject(models.Model):

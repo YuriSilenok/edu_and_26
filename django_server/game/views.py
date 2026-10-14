@@ -3,18 +3,11 @@
 Клиент-Android ожидает те же URL, тела запросов и структуры ответов.
 Все вьюхи помечены @csrf_exempt — CSRF-защита тут не нужна (нет сессий).
 
-/api/questions/cache поддерживает постраничную отдачу (offset/limit) и
-режим meta_only=1, чтобы клиент мог проверить «изменилось ли что-то» до
-полной перекачки кэша.
-
-/api/questions/batch отдаёт пачку вопросов по (from_id, count).
-/api/questions/max_id отдаёт максимальный доступный id вопроса предмета —
-клиент использует его как верхнюю границу при дозагрузке кэша.
-
-/api/questions/sync принимает пакет офлайн-ответов; время ответа приходит
-от клиента в виде answered_at_ms (unix-мс, абсолют). Сервер сам приводит
-его к фиксированной зоне CLIENT_TZ_OFFSET и сохраняет как naive datetime —
-в БД оказывается время в зоне клиента, без конвертаций.
+ВРЕМЯ:
+  Единственная точка правды по «текущему времени» на сервере — client_now()
+  из logic.py. Все времена (updated_at у весов, shown_at, cutoff’ы) берутся
+  в зоне клиента (МСК, UTC+3) и сохраняются как naïve — без конвертаций
+  в админке и без сюрпризов при чтении.
 """
 from __future__ import annotations
 
@@ -31,6 +24,7 @@ from django.views.decorators.http import require_http_methods
 from .logic import (
     access_minutes,
     cleanup_old_shows,
+    client_now,
     default_topic,
     device_fingerprint,
     device_weight,
@@ -44,6 +38,7 @@ from .logic import (
     success_weight,
 )
 from .models import (
+    CLIENT_TZ,
     DEFAULT_WEIGHT,
     MIN_WEIGHT,
     Device,
@@ -52,16 +47,6 @@ from .models import (
     QuestionShow,
     Topic,
 )
-
-# ---------------------------------------------------------------------------
-# Часовой пояс клиента
-#
-# Все ученики — в одной зоне. Время ответа приходит как unix-мс (абсолют),
-# а сервер приводит его к этой зоне перед сохранением. Если зона изменится
-# (например, станет UTC+4), достаточно поправить одну строку.
-# ---------------------------------------------------------------------------
-CLIENT_TZ = dt.timezone(dt.timedelta(hours=3))   # МСК, UTC+3
-
 
 # ---------------------------------------------------------------------------
 # Хелперы
@@ -89,11 +74,7 @@ def _get_device(fingerprint: str) -> Optional[Device]:
 
 
 def _get_or_create_device(fingerprint: str) -> Device:
-    """Найти устройство по отпечатку или создать его.
-
-    Используется в эндпоинтах, где отсутствие записи Device — не ошибка
-    клиента, а сигнал, что БД на сервере сбросили.
-    """
+    """Найти устройство по отпечатку или создать его."""
     dev = Device.objects.filter(fingerprint=fingerprint).first()
     if dev is not None:
         return dev
@@ -110,14 +91,13 @@ def _get_or_create_device(fingerprint: str) -> Device:
 
 
 def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
-    """Время ответа, приведённое к CLIENT_TZ как naive datetime.
+    """Время ответа, приведённое к зоне клиента (МСК) как naïve datetime.
 
     Клиент передаёт answered_at_ms (unix-мс, абсолют). Здесь:
       1. переводим unix-мс в UTC-aware datetime;
-      2. переводим в CLIENT_TZ (МСК);
-      3. снимаем tzinfo → наивный datetime в зоне клиента.
-    В БД попадёт ровно то время, которое ученик видел на своём устройстве
-    (при условии, что устройство тоже в зоне CLIENT_TZ, — а так и есть).
+      2. переводим в CLIENT_TZ;
+      3. снимаем tzinfo → naïve.
+    В БД попадёт ровно то время, которое ученик видел на своём устройстве.
     """
     ms = item.get("answered_at_ms")
     if ms is not None:
@@ -127,7 +107,7 @@ def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
         except (TypeError, ValueError, OSError):
             pass
 
-    return dt.datetime.now()
+    return client_now()
 
 
 def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[str, Any]:
@@ -142,7 +122,7 @@ def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[st
 
 
 def _extend_unlock(device: Device, minutes: int) -> None:
-    now = dt.datetime.now()
+    now = client_now()
     base = (
         device.unlocked_until
         if device.unlocked_until and device.unlocked_until > now
@@ -159,7 +139,7 @@ def _find_show(device: Device, token: str) -> Optional[QuestionShow]:
 
 
 def _has_recent_answer(device: Device, question_id: int, days: int = 7) -> bool:
-    cutoff = dt.datetime.now() - dt.timedelta(days=days)
+    cutoff = client_now() - dt.timedelta(days=days)
     return QuestionShow.objects.filter(
         device_id=device.id,
         question_id=question_id,
@@ -360,7 +340,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             item_qid = item.get("question_id")
             answer_text = item.get("answer_text", "") or ""
 
-            # Время ответа — из тела запроса, приведено к CLIENT_TZ.
             answered_at = _parse_answered_at(item)
 
             show = _find_show(dev, token) if token else None
@@ -389,8 +368,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 
             result = _apply_answer(dev, q, answer_text)
 
-            # Сохраняем время, приведённое к зоне клиента. Без tzinfo —
-            # в БД оно лежит как naive и читается как есть.
             show.answered_at = answered_at
             show.save(update_fields=["answered_at"])
 
@@ -627,7 +604,8 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
 
     to_create = []
     to_update = []
-    now = dt.datetime.now()
+    # Единая точка правды по времени — client_now() в зоне клиента.
+    now = client_now()
     for qid, w in pairs:
         row = existing.get(qid)
         if row is None:

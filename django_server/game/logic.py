@@ -10,6 +10,7 @@ from typing import List, Optional
 from django.db.models import Count
 
 from .models import (
+    CLIENT_TZ,
     DEFAULT_WEIGHT,
     MIN_WEIGHT,
     Device,
@@ -24,6 +25,16 @@ from .models import (
 # Пользовательские константы (совместимы с SQLAlchemy-версией)
 # ---------------------------------------------------------------------------
 MAX_WEIGHT = 1000
+
+
+def client_now() -> dt.datetime:
+    """Текущее время в зоне клиента (МСК), naïve — как хранит БД.
+
+    Используется везде, где нужно «сейчас»: и в дефолтах моделей, и в
+    сравнениях cutoff. Единственная точка правды по «текущему времени» —
+    чтобы всё в проекте было в одной зоне и не требовало конвертаций.
+    """
+    return dt.datetime.now(CLIENT_TZ).replace(tzinfo=None)
 
 
 def device_fingerprint(android_id: str) -> str:
@@ -79,10 +90,16 @@ def set_device_weight(device: Device, question: Question, value: int) -> int:
     if device is None or question is None:
         return DEFAULT_WEIGHT
     weight = min(max(int(value), MIN_WEIGHT), MAX_WEIGHT)
+    # updated_at проставляем ЯВНО: update_or_create не применяет default
+    # к полям, которых нет в defaults, — без этого при обновлении старой
+    # записи осталась бы старая отметка времени.
     DeviceWeight.objects.update_or_create(
         device_id=device.id,
         question_id=question.id,
-        defaults={"weight": weight},
+        defaults={
+            "weight": weight,
+            "updated_at": client_now(),
+        },
     )
     return weight
 
@@ -108,7 +125,7 @@ def record_question_show(
 
 
 def cleanup_old_shows(days: int = 30) -> None:
-    cutoff = dt.datetime.now() - dt.timedelta(days=days)
+    cutoff = client_now() - dt.timedelta(days=days)
     QuestionShow.objects.filter(shown_at__lt=cutoff).delete()
 
 
@@ -124,7 +141,7 @@ def pick_weighted_question(
         return None
 
     subject_id = topic.subject_id
-    cutoff = dt.datetime.now() - dt.timedelta(hours=24)
+    cutoff = client_now() - dt.timedelta(hours=24)
 
     questions: List[Question] = list(
         Question.objects.filter(topic__subject_id=subject_id, enabled=True)
