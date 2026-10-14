@@ -14,8 +14,8 @@ import org.json.JSONObject;
  * Вес:      "weight"          — текущий вес; 0 означает «вопрос знает назубок»
  * Удаление: "deleted"         — true после достижения weight=0; вопрос не
  *                               показывается, но хранится до синхронизации
- * Ответы:   "answer_token"    — UUID показа (генерируется клиентом)
- *           "answered_at_ms"  — когда ученик ответил (unix-ms, UTC-абсолют)
+ * Ответы:   "answer_token"    — UUID конкретного ответа; НОВЫЙ на каждый ответ
+ *           "answered_at_ms"  — когда ученик ответил (unix-мс, UTC-абсолют)
  *           "answer_correct"  — верно/неверно
  *           "weight_after"    — вес после ответа
  *           "user_answer_text"— что ввёл ученик
@@ -29,8 +29,12 @@ import org.json.JSONObject;
  *   недоступна — записи остаются в кэше и уходят при следующем ответе или
  *   при старте приложения. Никаких отправок «по истечении таймера» нет.
  *
+ *   На КАЖДЫЙ ответ генерируется новый answer_token. Это гарантирует, что
+ *   повторный ответ на тот же вопрос будет воспринят сервером как отдельное
+ *   событие (а не «уже отвечено»), и вес обновится.
+ *
  * ВРЕМЯ ОТВЕТА:
- *   Клиент передаёт только answered_at_ms (unix-мс). Это абсолютный момент,
+ *   Клиент передаёт только answered_at_ms (unix-мс). Абсолютный момент,
  *   не зависящий от часового пояса устройства. Сервер сам приводит его
  *   к нужной зоне (см. _parse_answered_at в game/views.py).
  */
@@ -230,6 +234,17 @@ public class QuestionStore {
         return updateQuestionWeight(ctx, questionId, Math.max(0, next));
     }
 
+    /**
+     * Зафиксировать в JSON-объекте вопроса информацию об ответе:
+     * НОВЫЙ токен, время, верно/неверно, вес после ответа, текст ответа
+     * ученика. Флаг synced сбрасывается, чтобы запись ушла в следующей
+     * отправке, даже если вопрос уже синхронизировался ранее.
+     *
+     * Новый токен генерируется КАЖДЫЙ раз, а не один раз на вопрос. Это
+     * ключевое отличие: сервер сопоставляет ответы по answer_token, и если
+     * присылать один и тот же токен дважды, вторая отправка будет отброшена
+     * как already_answered, а вес в DeviceWeight не обновится.
+     */
     public static void setAnswerFields(Context ctx, int questionId,
                                        boolean correct,
                                        int weightAfter,
@@ -240,9 +255,7 @@ public class QuestionStore {
                 JSONObject q = cache.optJSONObject(i);
                 if (q == null) continue;
                 if (q.optInt("question_id", 0) == questionId) {
-                    if (!q.has("answer_token") || q.optString("answer_token", "").length() == 0) {
-                        q.put("answer_token", java.util.UUID.randomUUID().toString());
-                    }
+                    q.put("answer_token", java.util.UUID.randomUUID().toString());
                     q.put("answered_at_ms", System.currentTimeMillis());
                     q.put("answer_correct", correct);
                     q.put("weight_after", weightAfter);

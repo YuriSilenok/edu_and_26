@@ -8,6 +8,15 @@
   из logic.py. Все времена (updated_at у весов, shown_at, cutoff’ы) берутся
   в зоне клиента (МСК, UTC+3) и сохраняются как naïve — без конвертаций
   в админке и без сюрпризов при чтении.
+
+СИНХРОНИЗАЦИЯ ОТВЕТОВ:
+  Клиент присылает пакет items в /api/questions/sync. На каждый ответ
+  клиент генерирует НОВЫЙ answer_token, поэтому:
+    * каждый ответ — отдельный QuestionShow;
+    * повторный ответ на тот же вопрос НЕ отбрасывается как «уже отвечено»,
+      и вес в DeviceWeight обновляется при каждом ответе;
+    * идемпотентность сохраняется: если клиент повторит отправку с тем же
+      токеном (сетевой ретрай), сервер узнает его и не создаст дубликат.
 """
 from __future__ import annotations
 
@@ -97,7 +106,6 @@ def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
       1. переводим unix-мс в UTC-aware datetime;
       2. переводим в CLIENT_TZ;
       3. снимаем tzinfo → naïve.
-    В БД попадёт ровно то время, которое ученик видел на своём устройстве.
     """
     ms = item.get("answered_at_ms")
     if ms is not None:
@@ -136,16 +144,6 @@ def _find_show(device: Device, token: str) -> Optional[QuestionShow]:
     return QuestionShow.objects.filter(
         answer_token=token, device_id=device.id
     ).first()
-
-
-def _has_recent_answer(device: Device, question_id: int, days: int = 7) -> bool:
-    cutoff = client_now() - dt.timedelta(days=days)
-    return QuestionShow.objects.filter(
-        device_id=device.id,
-        question_id=question_id,
-        answered_at__isnull=False,
-        answered_at__gte=cutoff,
-    ).exists()
 
 
 def _apply_answer(device: Device, q: Question, answer_text: str) -> Dict[str, Any]:
@@ -316,6 +314,15 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # POST /api/questions/sync
+#
+# Принимает пакет офлайн-ответов. На каждый ответ клиент присылает НОВЫЙ
+# answer_token, поэтому каждый ответ — отдельный QuestionShow, а вес
+# в DeviceWeight обновляется при каждом ответе, а не только один раз.
+#
+# Идемпотентность:
+#   Если тот же answer_token приходит повторно (сетевой ретрай), сервер
+#   находит существующий show, видит answered_at is not None и возвращает
+#   статус "skipped" — без создания дубликата.
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -345,17 +352,23 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             show = _find_show(dev, token) if token else None
 
             if show is None:
-                if item_qid is not None and not _has_recent_answer(dev, item_qid):
-                    q_remote = Question.objects.filter(id=item_qid).first()
-                    if q_remote is None:
-                        results.append({"answer_token": token, "status": "skipped"})
-                        continue
-                    show = record_question_show(dev, q_remote, token or new_question_token())
-                else:
+                # Показа с таким токеном нет — создаём новый. Токен
+                # уникален для каждого ответа, поэтому проверка «не отвечал
+                # ли уже недавно на этот вопрос» здесь НЕ делается:
+                # повторный ответ на тот же вопрос должен пройти и обновить
+                # вес в DeviceWeight.
+                if item_qid is None:
                     results.append({"answer_token": token, "status": "skipped"})
                     continue
-
-            if show.answered_at is not None:
+                q_remote = Question.objects.filter(id=item_qid).first()
+                if q_remote is None:
+                    results.append({"answer_token": token, "status": "skipped"})
+                    continue
+                show = record_question_show(
+                    dev, q_remote, token or new_question_token()
+                )
+            elif show.answered_at is not None:
+                # Тот же токен уже применялся — идемпотентный ретрай.
                 results.append(
                     {"answer_token": show.answer_token or token, "status": "skipped"}
                 )
@@ -604,7 +617,6 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
 
     to_create = []
     to_update = []
-    # Единая точка правды по времени — client_now() в зоне клиента.
     now = client_now()
     for qid, w in pairs:
         row = existing.get(qid)
