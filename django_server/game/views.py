@@ -10,6 +10,11 @@
 /api/questions/batch отдаёт пачку вопросов по (from_id, count).
 /api/questions/max_id отдаёт максимальный доступный id вопроса предмета —
 клиент использует его как верхнюю границу при дозагрузке кэша.
+
+/api/questions/sync принимает пакет офлайн-ответов; время ответа приходит
+от клиента (answered_at_local и answered_at_ms), сервер сохраняет его
+БЕЗ конвертации между часовыми поясами — в БД оказывается ровно то время,
+которое видел ученик на своём устройстве.
 """
 from __future__ import annotations
 
@@ -79,8 +84,6 @@ def _get_or_create_device(fingerprint: str) -> Device:
     Используется в эндпоинтах, где отсутствие записи Device — не ошибка
     клиента, а сигнал, что БД на сервере сбросили. Регистрация идемпотентна:
     повторный вызов с тем же fingerprint просто вернёт существующую запись.
-    Гонка двух параллельных запросов с одним fingerprint безопасна —
-    get_or_create ловит IntegrityError и делает финальный get.
     """
     dev = Device.objects.filter(fingerprint=fingerprint).first()
     if dev is not None:
@@ -95,6 +98,36 @@ def _get_or_create_device(fingerprint: str) -> Device:
         },
     )
     return dev
+
+
+def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
+    """Время ответа, переданное клиентом.
+
+    Приоритет:
+      1. answered_at_local — строка "yyyy-MM-ddTHH:mm:ss" в ЛОКАЛЬНОЙ зоне
+         клиента. Сохраняем её как наивный datetime БЕЗ конвертаций: в БД
+         будет ровно то время, которое видел ученик.
+      2. answered_at_ms — unix-мс. Конвертируем в наивное локальное время
+         сервера через fromtimestamp (fallback, если локальная строка не
+         пришла или не парсится).
+      3. Не пришло ничего — берём now().
+    """
+    local_str = item.get("answered_at_local")
+    if local_str:
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return dt.datetime.strptime(str(local_str), fmt)
+            except (TypeError, ValueError):
+                continue
+
+    ms = item.get("answered_at_ms")
+    if ms is not None:
+        try:
+            return dt.datetime.fromtimestamp(int(ms) / 1000.0)
+        except (TypeError, ValueError, OSError):
+            pass
+
+    return dt.datetime.now()
 
 
 def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[str, Any]:
@@ -278,7 +311,7 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
         result = _apply_answer(dev, q, answer_text)
 
         if show is not None:
-            show.answered_at = dt.datetime.now()
+            show.answered_at = _parse_answered_at(body)
             show.save(update_fields=["answered_at"])
 
         next_question = pick_weighted_question(dev)
@@ -327,6 +360,10 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             item_qid = item.get("question_id")
             answer_text = item.get("answer_text", "") or ""
 
+            # Время ответа — из тела запроса. Никаких now() на сервере,
+            # если клиент это передал.
+            answered_at = _parse_answered_at(item)
+
             show = _find_show(dev, token) if token else None
 
             if show is None:
@@ -352,7 +389,9 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                 continue
 
             result = _apply_answer(dev, q, answer_text)
-            show.answered_at = dt.datetime.now()
+
+            # Сохраняем время, присланное клиентом, БЕЗ конвертаций.
+            show.answered_at = answered_at
             show.save(update_fields=["answered_at"])
 
             if result["is_correct"]:
@@ -366,6 +405,7 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                     "is_correct": result["is_correct"],
                     "correct_answer": result["correct_answer"],
                     "new_weight": result["new_weight"],
+                    "answered_at": answered_at.isoformat(sep=" "),
                 }
             )
 
@@ -382,18 +422,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # GET /api/questions/cache
-#
-# Постраничная отдача кэша вопросов. Поддерживает:
-#   ?fingerprint=...            — обязательно
-#   ?meta_only=1                — вернуть только {total, version}
-#   ?offset=0&limit=500         — параметры страницы (limit ≤ 1000)
-#
-# Формат ответа страницы:
-#   { subject_id, topic_id, total, version, offset, limit,
-#     next_offset,   # null — если это последняя страница
-#     questions: [ ... ] }
-#
-# Отдаются ТОЛЬКО включённые вопросы текущего предмета устройства.
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_questions_cache(request: HttpRequest) -> JsonResponse:
@@ -486,9 +514,6 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # GET /api/state
-#
-# Сервер НЕ отдаёт ничего, что влияет на таймер.
-# Только идентификация устройства и его текущий предмет/тема.
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_state(request: HttpRequest) -> JsonResponse:
@@ -510,18 +535,7 @@ def api_state(request: HttpRequest) -> JsonResponse:
 
 
 # ---------------------------------------------------------------------------
-# GET /api/weights?fingerprint=...&question_ids=1,2,3
-# POST /api/weights
-#
-# Сервер хранит ТОЛЬКО веса — то, что прислал клиент. Никаких «кто и когда
-# отвечал». Клиент — источник правды по весам, сервер — просто хранилище.
-#
-# GET  — вернуть текущие веса для указанных вопросов (или для всех, если
-#        question_ids не указан). Для отсутствующих в БД вопросов вернётся
-#        DEFAULT_WEIGHT.
-#
-# POST — принять словарь {qid: weight} (или список [{question_id, weight}])
-#        и обновить веса у устройства. Upsert.
+# GET /api/weights, POST /api/weights
 # ---------------------------------------------------------------------------
 @csrf_exempt
 def api_weights(request: HttpRequest) -> JsonResponse:
@@ -593,7 +607,6 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     if not pairs:
         return JsonResponse({"updated": 0})
 
-    # Отсекаем несуществующие вопросы одним запросом.
     incoming_ids = list({qid for qid, _ in pairs})
     valid_ids = set(
         Question.objects.filter(id__in=incoming_ids)
@@ -603,10 +616,8 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     if not pairs:
         return JsonResponse({"updated": 0})
 
-    # Нормализуем веса.
     pairs = [(qid, min(max(int(w), MIN_WEIGHT), 1000)) for qid, w in pairs]
 
-    # Одним запросом достаём уже существующие веса для этого устройства.
     existing = {
         r.question_id: r
         for r in DeviceWeight.objects.filter(
@@ -643,17 +654,7 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
 
 
 # ---------------------------------------------------------------------------
-# GET /api/questions/batch?fingerprint=...&from_id=...&count=10
-#
-# Возвращает пачку включённых вопросов предмета устройства, начиная с
-# id >= from_id, в порядке возрастания id. Количество ограничено count
-# (по умолчанию 10, максимум 100). Поле max_id — верхняя граница id
-# вопросов предмета (0, если вопросов нет); next_from_id — id, с которого
-# нужно запрашивать следующую пачку; has_more — информационное, есть ли
-# ещё вопросы после отданной пачки.
-#
-# Если устройства с таким fingerprint ещё нет — оно создаётся на месте
-# (см. _get_or_create_device): клиент не должен получать 404 после сброса БД.
+# GET /api/questions/batch
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_questions_batch(request: HttpRequest) -> JsonResponse:
@@ -688,7 +689,6 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
 
     max_id = base_qs.aggregate(m=Max("id"))["m"] or 0
 
-    # Берём count+1 — чтобы отличить «ровно страница» от «есть ещё».
     page = list(base_qs.filter(id__gte=from_id).order_by("id")[: count + 1])
     has_more = len(page) > count
     if has_more:
@@ -734,11 +734,7 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
 
 
 # ---------------------------------------------------------------------------
-# GET /api/questions/max_id?fingerprint=...
-#
-# Отдаёт максимальный id включённого вопроса в предмете устройства (0, если
-# вопросов нет). Клиент использует его как «верхнюю границу»: если его
-# собственный курсор уже за пределами max_id, качать нечего.
+# GET /api/questions/max_id
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_questions_max_id(request: HttpRequest) -> JsonResponse:

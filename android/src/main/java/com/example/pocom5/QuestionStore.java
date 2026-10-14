@@ -2,6 +2,8 @@ package com.example.pocom5;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -13,7 +15,7 @@ import org.json.JSONObject;
  * Удаление: "deleted"         — true после достижения weight=0; вопрос не
  *                               показывается, но хранится до синхронизации
  * Ответы:   "answer_token"    — UUID показа (генерируется клиентом)
- *           "answered_at_ms"  — когда ученик ответил
+ *           "answered_at_ms"  — когда ученик ответил (unix-ms, UTC-абсолют)
  *           "answer_correct"  — верно/неверно
  *           "weight_after"    — вес после ответа
  *           "user_answer_text"— что ввёл ученик
@@ -26,8 +28,16 @@ import org.json.JSONObject;
  *   батчем через pushAnswersNow() сразу после каждого ответа. Если сеть
  *   недоступна — записи остаются в кэше и уходят при следующем ответе или
  *   при старте приложения. Никаких отправок «по истечении таймера» нет.
+ *
+ * ВРЕМЯ ОТВЕТА:
+ *   Вместе с каждым item отправляются два поля:
+ *     answered_at_ms     — unix-ms (абсолют, удобен для машинной обработки);
+ *     answered_at_local  — "yyyy-MM-ddTHH:mm:ss" в локальной зоне клиента
+ *                          (чтобы сервер мог сохранить время без конвертаций).
  */
 public class QuestionStore {
+
+    private static final String LOG_TAG = "QuestionStore";
 
     private static final String PREFS_OFFLINE = "offline_cache";
 
@@ -171,7 +181,6 @@ public class QuestionStore {
         return DEFAULT_WEIGHT;
     }
 
-    /** Полное удаление из кэша (для cleanup после успешной синхронизации). */
     private static void removeFromCache(Context ctx, int questionId) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -185,10 +194,6 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
-    /**
-     * Установить вес вопроса. Если вес <= 0 — вопрос помечается deleted, но
-     * НЕ удаляется, пока не будет синхронизирован.
-     */
     public static int updateQuestionWeight(Context ctx, int questionId, int newWeight) {
         try {
             int w = Math.min(MAX_WEIGHT, newWeight);
@@ -226,12 +231,6 @@ public class QuestionStore {
         return updateQuestionWeight(ctx, questionId, Math.max(0, next));
     }
 
-    /**
-     * Зафиксировать в JSON-объекте вопроса всю информацию об ответе:
-     * время, верно/неверно, вес после ответа, текст ответа ученика.
-     * synced=false, чтобы запись попала в следующую отправку.
-     * answer_token генерируется один раз при первом ответе на вопрос.
-     */
     public static void setAnswerFields(Context ctx, int questionId,
                                        boolean correct,
                                        int weightAfter,
@@ -351,23 +350,17 @@ public class QuestionStore {
     // Синхронизация ответов
     // ==================================================================
 
-    /**
-     * Отправить на сервер все несинхронизированные ответы (одним батчем).
-     * Идемпотентно: повторный вызов с теми же answer_token не создаст дублей,
-     * сервер сам вернёт их как skipped.
-     *
-     * После успешного ответа сервера:
-     *   - помечаем synced=true у соответствующих вопросов;
-     *   - вопросы с deleted=true и synced=true удаляем полностью.
-     *
-     * Возвращает true, если запрос прошёл.
-     */
     public static boolean pushAnswersNow(Context ctx, String fingerprint) {
-        if (fingerprint == null || fingerprint.length() == 0) return false;
+        if (fingerprint == null || fingerprint.length() == 0) {
+            Log.w(LOG_TAG, "pushAnswersNow: пустой fingerprint — пропускаем");
+            return false;
+        }
 
         synchronized (sSyncLock) {
             JSONArray items = new JSONArray();
             java.util.Map<String, Integer> tokenToQid = new java.util.HashMap<String, Integer>();
+            java.text.SimpleDateFormat localFmt =
+                    new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
 
             try {
                 JSONArray cache = loadCache(ctx);
@@ -385,14 +378,29 @@ public class QuestionStore {
                     it.put("answer_token", token);
                     it.put("question_id", qid);
                     it.put("answer_text", q.optString("user_answer_text", ""));
+
+                    // Время ответа — в двух форматах:
+                    //   1) unix-ms (абсолют; пригодится для машинной логики);
+                    //   2) локальная строка "yyyy-MM-ddTHH:mm:ss" в часовом
+                    //      поясе клиента, чтобы сервер сохранил её как есть,
+                    //      без конвертаций между зонами.
+                    long answeredAtMs = q.optLong("answered_at_ms", 0);
+                    if (answeredAtMs > 0) {
+                        it.put("answered_at_ms", answeredAtMs);
+                        it.put("answered_at_local",
+                                localFmt.format(new java.util.Date(answeredAtMs)));
+                    }
+
                     items.put(it);
                     tokenToQid.put(token, qid);
                 }
             } catch (Exception e) {
+                Log.e(LOG_TAG, "pushAnswersNow: сбор items упал", e);
                 return false;
             }
 
             if (items.length() == 0) {
+                Log.i(LOG_TAG, "pushAnswersNow: нечего отправлять (items=0)");
                 cleanupSyncedDeleted(ctx);
                 return true;
             }
@@ -402,13 +410,18 @@ public class QuestionStore {
                 body.put("fingerprint", fingerprint);
                 body.put("items", items);
             } catch (Exception e) {
+                Log.e(LOG_TAG, "pushAnswersNow: тело не собралось", e);
                 return false;
             }
+
+            Log.i(LOG_TAG, "pushAnswersNow: POST /api/questions/sync, items="
+                    + items.length() + ", fp=" + fingerprint.substring(0, 8));
 
             JSONObject resp;
             try {
                 resp = Server.post("/api/questions/sync", body);
             } catch (Exception e) {
+                Log.e(LOG_TAG, "pushAnswersNow: POST упал: " + e.getMessage());
                 return false;
             }
 
@@ -436,14 +449,16 @@ public class QuestionStore {
                     saveCache(ctx, cache);
                 }
                 cleanupSyncedDeleted(ctx);
+                Log.i(LOG_TAG, "pushAnswersNow: успех, ответов обработано="
+                        + (results == null ? 0 : results.length()));
                 return true;
             } catch (Exception e) {
+                Log.e(LOG_TAG, "pushAnswersNow: разбор ответа упал", e);
                 return false;
             }
         }
     }
 
-    /** Удаляем вопросы, которые уже не показываются и синхронизированы. */
     public static void cleanupSyncedDeleted(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -464,16 +479,21 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
-    /**
-     * Запустить отправку ответов в фоне. Не блокирует вызывающий поток,
-     * не требует сети — если сети нет, следующий ответ попробует снова.
-     */
     public static void pushAnswersInBackground(final Context ctx, final String fingerprint) {
-        if (fingerprint == null || fingerprint.length() == 0) return;
+        if (fingerprint == null || fingerprint.length() == 0) {
+            Log.w(LOG_TAG, "pushAnswersInBackground: пустой fingerprint — пропускаем");
+            return;
+        }
+        Log.i(LOG_TAG, "pushAnswersInBackground: запускаем поток, fp="
+                + fingerprint.substring(0, 8));
         final Context appCtx = ctx.getApplicationContext();
         new Thread(new Runnable() {
             public void run() {
-                try { pushAnswersNow(appCtx, fingerprint); } catch (Exception ignored) { }
+                try {
+                    pushAnswersNow(appCtx, fingerprint);
+                } catch (Exception e) {
+                    Log.e(LOG_TAG, "pushAnswersInBackground: поток упал", e);
+                }
             }
         }).start();
     }

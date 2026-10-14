@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.KeyEvent;
@@ -29,6 +30,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
+
+    private static final String LOG_TAG = "MainActivity";
 
     private static final int COLOR_BG = Color.rgb(24, 26, 36);
     private static final int COLOR_CARD = Color.rgb(46, 50, 66);
@@ -385,6 +388,7 @@ public class MainActivity extends Activity {
 
         String cachedFp = QuestionStore.getFingerprint(this);
         if (cachedFp != null && cachedFp.length() > 0) fingerprint = cachedFp;
+        Log.i(LOG_TAG, "onCreate: fingerprint=" + (fingerprint.isEmpty() ? "<empty>" : fingerprint.substring(0, 8)));
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -1253,6 +1257,8 @@ public class MainActivity extends Activity {
             }
         }
 
+        // ВАЖНО: никаких сетевых вызовов здесь нет и быть не должно.
+
         if (left <= 0 && onUnlockedScreen) {
             onUnlockedScreen = false;
             showLocked();
@@ -1310,11 +1316,18 @@ public class MainActivity extends Activity {
     }
 
     private void submitAnswerText() {
-        if (!answering || fingerprint.length() == 0) return;
+        if (!answering || fingerprint.length() == 0) {
+            Log.w(LOG_TAG, "submitAnswerText: пропуск (answering=" + answering
+                    + ", fp=" + (fingerprint.isEmpty() ? "<empty>" : fingerprint.substring(0, 8)) + ")");
+            return;
+        }
         answering = false;
 
         final String text = answerInput != null ? answerInput.getText().toString().trim() : "";
         final JSONObject q = questions.optJSONObject(curIndex);
+
+        Log.i(LOG_TAG, "submitAnswerText: текст ответа='" + text
+                + "', qid=" + (q == null ? -1 : q.optInt("question_id")));
 
         new Thread(new Runnable() {
             public void run() {
@@ -1494,8 +1507,11 @@ public class MainActivity extends Activity {
             int newWeight = QuestionStore.applyAnswer(MainActivity.this, qid, correct);
             QuestionStore.setAnswerFields(MainActivity.this, qid, correct, newWeight, text);
 
-            // Сразу после фиксации полей ответа — отправляем в фоне.
-            // Никаких условий по таймеру: сработает в момент ответа.
+            // Отправляем немедленно, в отдельном потоке. Никаких условий
+            // по таймеру: триггер — именно ответ пользователя.
+            Log.i(LOG_TAG, "answerOffline: ответ зафиксирован (qid=" + qid
+                    + ", correct=" + correct + ", weight=" + newWeight
+                    + ") — запускаем синхронизацию");
             QuestionStore.pushAnswersInBackground(MainActivity.this, fingerprint);
 
             if (correct) {
@@ -1521,6 +1537,7 @@ public class MainActivity extends Activity {
             result.put("next_question", pickOfflineQuestion());
             return result;
         } catch (Exception e) {
+            Log.e(LOG_TAG, "answerOffline: упал", e);
             return null;
         }
     }
@@ -1767,7 +1784,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         isActivityVisible = true;
-        // На случай, если fingerprint потерялся в поле — подтянуть из хранилища.
         if (fingerprint == null || fingerprint.length() == 0) {
             String fp = QuestionStore.getFingerprint(this);
             if (fp != null && fp.length() > 0) fingerprint = fp;
