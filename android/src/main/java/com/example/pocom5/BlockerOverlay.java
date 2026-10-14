@@ -23,10 +23,12 @@ import android.widget.TextView;
  * Особенности:
  *  - поверх ВСЕХ окон (TYPE_APPLICATION_OVERLAY / SYSTEM_ALERT_WINDOW);
  *  - НЕ содержит поля ввода, текста вопроса и проверки ответа. На панели —
- *    только заголовок «Время вышло», пояснение, кнопка «Решить задачи»
- *    и второстепенная кнопка «Родительский режим». Решение примера выполняется
- *    в MainActivity сразу после нажатия «Решить задачи» (оверлей закрывается,
- *    MainActivity открывается с EXTRA_START_QUIZ и сразу показывает вопросы);
+ *    только заголовок «Время вышло», пояснение и кнопка «Решить задачи».
+ *    Кнопки «Родительский режим» на панели нет: попасть в него можно через
+ *    приложение (MainActivity) — с разблокированного экрана, экрана решения
+ *    или (если приложение открыто ребёнком) через ту же кнопку внутри
+ *    интерфейса MainActivity. Это упрощает панель и убирает соблазн для
+ *    ребёнка тыкать туда;
  *  - окно помечено FLAG_NOT_FOCUSABLE: оно НЕ принимает фокус ввода, поэтому
  *    клавиатура не вызывается и клики обрабатываются сразу, без участия IME;
  *  - кнопка «Решить задачи» скрывает панель СИНХРОННО (без Handler.post,
@@ -40,11 +42,17 @@ import android.widget.TextView;
  */
 public class BlockerOverlay {
 
-    /** Колбэки в MainActivity. */
+    /**
+     * Колбэки в MainActivity.
+     *
+     * onBlockerParentMode сохранён для совместимости с вызывающим кодом
+     * (MainActivity, MonitorService), но панель его больше не вызывает:
+     * кнопки «Родительский режим» здесь нет.
+     */
     public interface Callbacks {
         /** Пользователь нажал «Решить задачи»: открыть MainActivity (с дальнейшим запуском примеров). */
         void onBlockerOpenApp();
-        /** Пользователь нажал «Родительский режим» (вход по паролю в MainActivity). */
+        /** Оставлено для совместимости; панель этот метод не вызывает. */
         void onBlockerParentMode();
     }
 
@@ -53,7 +61,7 @@ public class BlockerOverlay {
     private final WindowManager wm;
     private Handler uiHandler;
 
-    // Цвета (те же, что в buildPanel)
+    // Цвета
     private static final int COLOR_BG = Color.rgb(24, 26, 36);
     private static final int COLOR_ACCENT = Color.rgb(255, 159, 67);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
@@ -61,10 +69,9 @@ public class BlockerOverlay {
     private LinearLayout panel;
     private boolean shown = false;
 
-    // Кнопки панели (нужны только для построения; нажатия обрабатываются
-    // синхронно внутри onClick — без выноса в отдельные методы).
+    // Кнопка панели — нужна только для построения. Нажатие обрабатывается
+    // синхронно внутри onClick.
     private Button openAppBtn;
-    private Button parentBtn;
 
     /** Проверка наличия права «поверх других приложений». */
     public static boolean canDrawOverlays(Context ctx) {
@@ -102,7 +109,7 @@ public class BlockerOverlay {
                 uiHandler.postDelayed(task, delayMs);
                 return;
             } catch (Exception e) {
-                // Падение — выполняем сразу (норма для редких гонок).
+                // Падение — выполняем сразу.
             }
         }
         task.run();
@@ -130,20 +137,13 @@ public class BlockerOverlay {
      *
      * Сигнатура сохраняется для обратной совместимости (вызовы из MonitorService
      * и MainActivity), но questionText игнорируется: текст вопроса на панели
-     * НЕ отображается (FR-OVR-01.2.1, FR-OVR-01.2.7).
-     *
-     * Решение о том, показывать ли оверлей при отсутствии вопросов, принимает
-     * вызывающий код (MainActivity.showBlockerPanel / MonitorService.checkOnce
-     * проверяют QuestionStore.hasQuestions) — здесь панель строим всегда.
+     * НЕ отображается.
      */
     public void show(final String questionText) {
         if (shown) {
-            // Панель уже на экране — повторный вызов ничего не делает:
-            // текст вопроса всё равно не отображается.
             return;
         }
         if (!canDrawOverlays(context)) {
-            // Нет права «поверх окон» — просим выдать его (системный экран).
             requestOverlayPermission();
             return;
         }
@@ -180,13 +180,10 @@ public class BlockerOverlay {
     /**
      * Параметры окна: полноэкранный оверлей поверх всего.
      *
-     * FLAG_NOT_FOCUSABLE (FR-OVR-02.3.1/02.3.2): окно НЕ принимает фокус ввода —
-     * клавиатура не вызывается, а касания уходят сразу в кнопки панели, минуя
-     * IME/фокусное окно. WindowManager подтверждает: у окна без фокуса нет
-     * долгого цикла диспетчеризации, характерного для «входящих» событий.
+     * FLAG_NOT_FOCUSABLE: окно НЕ принимает фокус ввода — клавиатура не
+     * вызывается, а касания уходят сразу в кнопки панели, минуя IME.
      * FLAG_NOT_TOUCHABLE не ставим — панель должна перехватывать касания.
-     * FLAG_LAYOUT_NO_LIMITS убран: на ряде прошивок (в т.ч. MEmu) он вместе с
-     * MATCH_PARENT×MATCH_PARENT замедлял hit-testing полного экрана.
+     * FLAG_LAYOUT_NO_LIMITS убран: на ряде прошивок он замедлял hit-testing.
      */
     private WindowManager.LayoutParams makeLayoutParams() {
         int type = Build.VERSION.SDK_INT >= 26
@@ -205,10 +202,12 @@ public class BlockerOverlay {
         return lp;
     }
 
-    /** Построение UI панели (в стиле MainActivity: тёмный фон, оранжевый акцент).
-     * Текста вопроса, поля ввода, кнопок проверки и строки статуса — НЕТ:
-     * панель является заглушкой, всё решение примера происходит в MainActivity
-     * (FR-OVR-01.2.1–01.2.5). */
+    /**
+     * Построение UI панели.
+     *
+     * Текста вопроса, поля ввода, кнопок проверки и строки статуса — НЕТ.
+     * Кнопки «Родительский режим» — тоже НЕТ.
+     */
     private void buildPanel() {
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -233,9 +232,8 @@ public class BlockerOverlay {
         sub.setPadding(0, 16, 0, 32);
         panel.addView(sub);
 
-        // Главная кнопка «Решить задачи».
-        // Сначала hide() — панель исчезает сразу, потом вызываем колбэк
-        // (FR-OVR-02.3.6/02.3.7). Без Thread / Handler.post / Thread.sleep.
+        // Главная и единственная кнопка «Решить задачи».
+        // Сначала hide() — панель исчезает сразу, потом вызываем колбэк.
         Button openAppBtn = new Button(context);
         openAppBtn.setText("Решить задачи");
         openAppBtn.setTextSize(26);
@@ -251,24 +249,7 @@ public class BlockerOverlay {
         });
         panel.addView(openAppBtn);
 
-        // Второстепенная кнопка «Родительский режим» — визуально внизу.
-        Button parentBtn = new Button(context);
-        parentBtn.setText("Родительский режим");
-        parentBtn.setTextSize(18);
-        parentBtn.setTextColor(Color.WHITE);
-        parentBtn.setBackgroundColor(COLOR_BG);
-        parentBtn.setHeight(56);
-        parentBtn.setPadding(8, 8, 8, 8);
-        parentBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (callbacks != null) callbacks.onBlockerParentMode();
-            }
-        });
-        panel.addView(parentBtn);
-
         this.panel = panel;
         this.openAppBtn = openAppBtn;
-        this.parentBtn = parentBtn;
     }
 }
-

@@ -28,6 +28,12 @@ import android.os.PowerManager;
  * ставится, когда пользователь нажал на оверлее «Решать задачи» или
  * «Родительский режим». Пока это окно активно, checkOnce() не показывает
  * оверлей, чтобы он не возвращался поверх запускающейся Activity.
+ *
+ * Синхронизация весов с сервером здесь БОЛЬШЕ НЕ ВЫПОЛНЯЕТСЯ: отправка
+ * происходит сразу после каждого ответа ученика (см. MainActivity.answerOffline
+ * → QuestionStore.pushAnswersInBackground). Единственное, что делает сервис
+ * в части сети, — при появлении соединения повторяет отправку накопленных
+ * несинхронизированных ответов.
  */
 public class MonitorService extends Service {
 
@@ -105,9 +111,9 @@ public class MonitorService extends Service {
 
             @Override
             public void onBlockerParentMode() {
+                // Кнопки «Родительский режим» на панели больше нет, этот
+                // callback не вызывается. Оставлен для совместимости интерфейса.
                 try {
-                    // То же самое для «Родительского режима»: пока открывается
-                    // диалог ввода пароля, оверлей не должен возвращаться.
                     MainActivity.quietUntil = System.currentTimeMillis() + 5000;
                     Intent open = new Intent(MonitorService.this, MainActivity.class);
                     open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -125,14 +131,10 @@ public class MonitorService extends Service {
         };
 
         // Тик виджета: раз в секунду, пока экран включён.
-        // Обновляет виджет ВСЕГДА (в том числе для состояния «00:00»),
-        // пока экран горит — чтобы после истечения таймера пользователь
-        // гарантированно увидел нули, а не подвисшее последнее значение.
         widgetTickTask = new Runnable() {
             @Override
             public void run() {
-                if (!isScreenOn()) return;   // экран погас — тик самозавершится,
-                                            // resumeWidgetTick() запустит заново
+                if (!isScreenOn()) return;
 
                 CountdownWidgetProvider.updateAll(MonitorService.this);
 
@@ -150,8 +152,6 @@ public class MonitorService extends Service {
                         scheduleNextCheck();
                         CountdownWidgetProvider.updateAll(MonitorService.this);
                         try { handler.post(checkTask); } catch (Exception e) { }
-                        // Если тик виджета умер на нуле — оживляем его: пользователь
-                        // только что продлил доступ (или, наоборот, время обнулилось).
                         resumeWidgetTick();
                     }
                 }
@@ -174,8 +174,15 @@ public class MonitorService extends Service {
                         scheduleNextCheck();
                         resumeWidgetTick();
                     } else if (ConnectivityManager.CONNECTIVITY_ACTION.equals(action)) {
-                        // Сеть появилась — есть шанс, что таймер уже на нуле: отправим веса.
-                        QuestionStore.maybePushWeightsOnZero(MonitorService.this);
+                        // Сеть появилась — есть шанс, что накопились
+                        // несинхронизированные ответы. Пробуем отправить ещё раз
+                        // в фоне (не блокирует сервис).
+                        try {
+                            String fp = QuestionStore.getFingerprint(MonitorService.this);
+                            if (fp != null && fp.length() > 0) {
+                                QuestionStore.pushAnswersInBackground(MonitorService.this, fp);
+                            }
+                        } catch (Exception ignored) { }
                     }
                 }
             };
@@ -287,8 +294,8 @@ public class MonitorService extends Service {
     private void checkOnce() {
         try {
             // «Окно тишины»: пользователь только что нажал на оверлее
-            // «Решать задачи» или «Родительский режим» — не показываем
-            // оверлей, пока MainActivity открывается.
+            // «Решать задачи» — не показываем оверлей, пока MainActivity
+            // открывается.
             if (System.currentTimeMillis() < MainActivity.quietUntil) {
                 try { overlay.hide(); } catch (Exception e) { }
                 return;
@@ -307,7 +314,6 @@ public class MonitorService extends Service {
 
             long until = AccessState.getUnlockUntil(this);
             long now = System.currentTimeMillis();
-            QuestionStore.maybePushWeightsOnZero(this);
 
             if (until > 0 && now >= until) {
                 if (!QuestionStore.hasQuestions(this)) {

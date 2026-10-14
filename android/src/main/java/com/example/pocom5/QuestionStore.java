@@ -6,44 +6,39 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Офлайн-кэш вопросов (максимум 200) и локальные веса.
+ * Офлайн-кэш вопросов (максимум 200), веса и очередь ответов на синхронизацию.
  *
- * АРХИТЕКТУРА:
- *   - Клиент — единственный источник правды по таймеру и по весам.
- *   - Сервер хранит только веса, которые ему присылает клиент.
- *   - Кэш пополняется пачками по 10 вопросов: /api/questions/batch.
- *   - В кэше не больше 200 вопросов; за один запуск приложения клиент
- *     делает не более одной успешной пачки, чтобы не заваливать сервер
- *     двадцатью запросами подряд.
+ * ЕДИНСТВЕННЫЙ ИСТОЧНИК ПРАВДЫ — JSON-объект вопроса в массиве "questions_cache".
+ * Вес:      "weight"          — текущий вес; 0 означает «вопрос знает назубок»
+ * Удаление: "deleted"         — true после достижения weight=0; вопрос не
+ *                               показывается, но хранится до синхронизации
+ * Ответы:   "answer_token"    — UUID показа (генерируется клиентом)
+ *           "answered_at_ms"  — когда ученик ответил
+ *           "answer_correct"  — верно/неверно
+ *           "weight_after"    — вес после ответа
+ *           "user_answer_text"— что ввёл ученик
+ *           "synced"          — true, если запись уже успешно ушла на сервер
  *
- * КЛЮЧИ (SharedPreferences "offline_cache"):
- *   "questions_cache"          — JSON-массив вопросов (до 200)
- *   "topup_next_id"            — long, id, с которого начинать следующий запрос
- *   "topup_last_id"            — long, устаревший ключ (для миграции)
- *   "question_weights"         — {qid: weight}, локальные веса
- *   "question_weights_dirty"   — [qid, ...], изменённые локально
- *   "weights_pushed_for"       — для какого unlockUntil уже пушили
- *   "shown_question_ids"       — {id: last_shown_ms}, правило 1 час
- *   "fingerprint"              — отпечаток устройства
+ * ПРАВИЛО «1 ЧАС» работает по полю "shown_at_ms".
+ *
+ * ОТПРАВКА НА СЕРВЕР:
+ *   Ответы копятся в JSON-объектах вопросов (synced=false) и отправляются
+ *   батчем через pushAnswersNow() сразу после каждого ответа. Если сеть
+ *   недоступна — записи остаются в кэше и уходят при следующем ответе или
+ *   при старте приложения. Никаких отправок «по истечении таймера» нет.
  */
 public class QuestionStore {
 
     private static final String PREFS_OFFLINE = "offline_cache";
 
     private static final String KEY_CACHE = "questions_cache";
-    private static final String KEY_LAST_LOADED_ID = "topup_last_id";   // старый, для миграции
-    private static final String KEY_NEXT_LOAD_ID = "topup_next_id";     // новый
-
-    private static final String KEY_WEIGHTS = "question_weights";
-    private static final String KEY_WEIGHTS_DIRTY = "question_weights_dirty";
-    private static final String KEY_WEIGHTS_PUSHED_FOR = "weights_pushed_for";
-
-    private static final String KEY_SHOWN_IDS = "shown_question_ids";
+    private static final String KEY_LAST_LOADED_ID = "topup_last_id";
+    private static final String KEY_NEXT_LOAD_ID = "topup_next_id";
     private static final String KEY_FINGERPRINT = "fingerprint";
 
     private static final long HOUR_MS = 1L * 3600L * 1000L;
     private static final int DEFAULT_WEIGHT = 5;
-    private static final int MIN_WEIGHT = 1;
+    private static final int MIN_WEIGHT = 0;
     private static final int MAX_WEIGHT = 1000;
 
     private static final int MAX_CACHE_SIZE = 200;
@@ -52,13 +47,14 @@ public class QuestionStore {
 
     private static volatile JSONArray sMemoryCache = null;
     private static final Object sCacheLock = new Object();
+    private static final Object sSyncLock = new Object();
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
     }
 
     // ==================================================================
-    // Кэш вопросов (один массив до 200)
+    // Кэш
     // ==================================================================
 
     public static JSONArray loadCache(Context ctx) {
@@ -100,20 +96,36 @@ public class QuestionStore {
         catch (Exception e) { return 0; }
     }
 
+    private static long getMaxIdInCache(Context ctx) {
+        try {
+            JSONArray cache = loadCache(ctx);
+            long max = 0;
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                long id = q.optLong("question_id", 0);
+                if (id > max) max = id;
+            }
+            return max;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     public static long getNextLoadId(Context ctx) {
         SharedPreferences sp = prefs(ctx);
-        if (sp.contains(KEY_NEXT_LOAD_ID)) {
-            return sp.getLong(KEY_NEXT_LOAD_ID, 0L);
-        }
-        // Миграция со старого формата: там хранился «последний загруженный id»,
-        // а нам нужен «id, с которого начинать следующий запрос» — то есть +1.
-        if (sp.contains(KEY_LAST_LOADED_ID)) {
+        long saved = sp.getLong(KEY_NEXT_LOAD_ID, 0L);
+
+        if (!sp.contains(KEY_NEXT_LOAD_ID) && sp.contains(KEY_LAST_LOADED_ID)) {
             long last = sp.getLong(KEY_LAST_LOADED_ID, 0L);
-            long next = last + 1;
-            sp.edit().putLong(KEY_NEXT_LOAD_ID, next).apply();
-            return next;
+            saved = last + 1;
+            sp.edit().putLong(KEY_NEXT_LOAD_ID, saved).apply();
         }
-        return 0L;
+
+        long maxInCache = getMaxIdInCache(ctx);
+        long fromCache = maxInCache > 0 ? maxInCache + 1 : 0;
+
+        return Math.max(saved, fromCache);
     }
 
     private static void setNextLoadId(Context ctx, long id) {
@@ -129,7 +141,7 @@ public class QuestionStore {
             for (int i = 0; i < cache.length(); i++) {
                 JSONObject existing = cache.optJSONObject(i);
                 if (existing != null && existing.optInt("question_id", 0) == newId) {
-                    return false;   // уже есть — не дублируем
+                    return false;
                 }
             }
             cache.put(q);
@@ -140,38 +152,152 @@ public class QuestionStore {
         }
     }
 
+    // ==================================================================
+    // Вес
+    // ==================================================================
+
+    public static int getQuestionWeight(Context ctx, int questionId) {
+        try {
+            JSONArray cache = loadCache(ctx);
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optInt("question_id", 0) == questionId) {
+                    int w = q.optInt("weight", DEFAULT_WEIGHT);
+                    return Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, w));
+                }
+            }
+        } catch (Exception e) { }
+        return DEFAULT_WEIGHT;
+    }
+
+    /** Полное удаление из кэша (для cleanup после успешной синхронизации). */
+    private static void removeFromCache(Context ctx, int questionId) {
+        try {
+            JSONArray cache = loadCache(ctx);
+            JSONArray fresh = new JSONArray();
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optInt("question_id", 0) != questionId) fresh.put(q);
+            }
+            saveCache(ctx, fresh);
+        } catch (Exception e) { }
+    }
+
     /**
-     * Пополняет кэш РОВНО ОДНОЙ успешной пачкой за запуск приложения.
-     *
-     * Алгоритм:
-     *   1. Запрашиваем у сервера максимальный id доступного вопроса (max_id).
-     *   2. Если наш локальный курсор next_from_id > max_id — качать нечего.
-     *   3. Просим пачку в QUESTIONS_PER_REQUEST вопросов начиная с курсора.
-     *   4. Если пачка непустая — добавляем в кэш, обновляем курсор и
-     *      ОСТАНАВЛИВАЕМСЯ. Дальше — только при следующем запуске.
-     *   5. Если пачка пустая (пропуски в id) — сдвигаем курсор по подсказке
-     *      сервера и пробуем снова, но не более MAX_GAP_ATTEMPTS раз.
+     * Установить вес вопроса. Если вес <= 0 — вопрос помечается deleted, но
+     * НЕ удаляется, пока не будет синхронизирован.
      */
+    public static int updateQuestionWeight(Context ctx, int questionId, int newWeight) {
+        try {
+            int w = Math.min(MAX_WEIGHT, newWeight);
+            JSONArray cache = loadCache(ctx);
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optInt("question_id", 0) == questionId) {
+                    if (w <= 0) {
+                        q.put("weight", 0);
+                        q.put("minutes", 0);
+                        q.put("deleted", true);
+                    } else {
+                        q.put("weight", w);
+                        q.put("minutes", w);
+                    }
+                    break;
+                }
+            }
+            saveCache(ctx, cache);
+            return Math.max(0, w);
+        } catch (Exception e) {
+            return DEFAULT_WEIGHT;
+        }
+    }
+
+    public static int applyAnswer(Context ctx, int questionId, boolean correct) {
+        int old = getQuestionWeight(ctx, questionId);
+        int next;
+        if (correct) {
+            next = old - 1;
+        } else {
+            next = Math.min(MAX_WEIGHT, old + 1);
+        }
+        return updateQuestionWeight(ctx, questionId, Math.max(0, next));
+    }
+
+    /**
+     * Зафиксировать в JSON-объекте вопроса всю информацию об ответе:
+     * время, верно/неверно, вес после ответа, текст ответа ученика.
+     * synced=false, чтобы запись попала в следующую отправку.
+     * answer_token генерируется один раз при первом ответе на вопрос.
+     */
+    public static void setAnswerFields(Context ctx, int questionId,
+                                       boolean correct,
+                                       int weightAfter,
+                                       String userAnswerText) {
+        try {
+            JSONArray cache = loadCache(ctx);
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optInt("question_id", 0) == questionId) {
+                    if (!q.has("answer_token") || q.optString("answer_token", "").length() == 0) {
+                        q.put("answer_token", java.util.UUID.randomUUID().toString());
+                    }
+                    q.put("answered_at_ms", System.currentTimeMillis());
+                    q.put("answer_correct", correct);
+                    q.put("weight_after", weightAfter);
+                    q.put("user_answer_text", userAnswerText == null ? "" : userAnswerText);
+                    q.put("synced", false);
+                    break;
+                }
+            }
+            saveCache(ctx, cache);
+        } catch (Exception e) { }
+    }
+
+    public static int rewardMinutes(Context ctx, JSONObject q) {
+        if (q == null) return 0;
+        if (q.has("weight")) {
+            int w = q.optInt("weight", DEFAULT_WEIGHT);
+            return Math.max(1, Math.min(MAX_WEIGHT, w));
+        }
+        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
+        return DEFAULT_WEIGHT;
+    }
+
+    public static int rewardMinutes(JSONObject q) {
+        if (q == null) return 0;
+        if (q.has("weight")) {
+            int w = q.optInt("weight", DEFAULT_WEIGHT);
+            return Math.max(1, Math.min(MAX_WEIGHT, w));
+        }
+        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
+        return DEFAULT_WEIGHT;
+    }
+
+    // ==================================================================
+    // Догрузка кэша
+    // ==================================================================
+
     public static void topUpQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
         if (!Server.isNetworkAvailable(ctx)) return;
         if (getCachedCount(ctx) >= MAX_CACHE_SIZE) return;
 
-        // 1. Верхняя граница.
         long maxId;
         try {
             JSONObject maxResp = Server.get(
                     "/api/questions/max_id?fingerprint=" + fingerprint);
             maxId = maxResp.optLong("max_id", 0);
         } catch (Exception e) {
-            return;   // сеть/сервер недоступны — попробуем при следующем запуске
+            return;
         }
 
-        // 2. Ничего нового после нашего курсора.
         if (maxId <= 0) return;
         if (getNextLoadId(ctx) > maxId) return;
 
-        // 3–5. Одна успешная пачка.
         for (int attempt = 0; attempt < MAX_GAP_ATTEMPTS; attempt++) {
             if (getCachedCount(ctx) >= MAX_CACHE_SIZE) return;
             if (!Server.isNetworkAvailable(ctx)) return;
@@ -197,19 +323,13 @@ public class QuestionStore {
                     if (q == null) continue;
                     long id = q.optLong("question_id", 0);
                     if (id > lastId) lastId = id;
-                    if (appendToCache(ctx, q)) {
-                        int w = q.optInt("weight", DEFAULT_WEIGHT);
-                        if (w != DEFAULT_WEIGHT) {
-                            saveServerWeight(ctx, (int) id, w);
-                        }
-                    }
+                    appendToCache(ctx, q);
                 }
                 long nextFromId = resp.optLong("next_from_id", lastId + 1);
                 setNextLoadId(ctx, nextFromId);
-                return;   // ← успех: одна пачка за запуск, выходим
+                return;
             }
 
-            // Пачка пуста. Сдвигаемся по подсказке сервера либо на +count.
             long hint = resp.optLong("next_from_id", 0);
             if (hint <= askFrom) hint = askFrom + QUESTIONS_PER_REQUEST;
             if (hint > maxId) return;
@@ -217,172 +337,149 @@ public class QuestionStore {
         }
     }
 
-    /** Совместимость со старым API: теперь это просто догрузка. */
     public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
         topUpQuestionCache(ctx, fingerprint);
         return true;
     }
 
-    /** Совместимость со старым API: теперь это просто догрузка. */
     public static boolean refreshQuestionCacheNow(Context ctx, String fingerprint) {
         topUpQuestionCache(ctx, fingerprint);
         return true;
     }
 
     // ==================================================================
-    // Локальные веса
+    // Синхронизация ответов
     // ==================================================================
-
-    private static JSONObject loadWeightsMap(Context ctx) {
-        try { return new JSONObject(prefs(ctx).getString(KEY_WEIGHTS, "{}")); }
-        catch (Exception e) { return new JSONObject(); }
-    }
-
-    private static void saveWeightsMap(Context ctx, JSONObject map) {
-        try { prefs(ctx).edit().putString(KEY_WEIGHTS, map.toString()).apply(); }
-        catch (Exception e) { }
-    }
-
-    private static java.util.Set<String> loadDirtySet(Context ctx) {
-        java.util.Set<String> s = new java.util.HashSet<String>();
-        try {
-            JSONArray arr = new JSONArray(prefs(ctx).getString(KEY_WEIGHTS_DIRTY, "[]"));
-            for (int i = 0; i < arr.length(); i++) s.add(String.valueOf(arr.optInt(i)));
-        } catch (Exception e) { }
-        return s;
-    }
-
-    private static void saveDirtySet(Context ctx, java.util.Set<String> dirty) {
-        try {
-            JSONArray arr = new JSONArray();
-            for (String k : dirty) arr.put(Integer.parseInt(k));
-            prefs(ctx).edit().putString(KEY_WEIGHTS_DIRTY, arr.toString()).apply();
-        } catch (Exception e) { }
-    }
-
-    public static int getLocalWeight(Context ctx, int questionId) {
-        try {
-            JSONObject map = loadWeightsMap(ctx);
-            if (map.has(String.valueOf(questionId))) {
-                return Math.max(MIN_WEIGHT,
-                        map.optInt(String.valueOf(questionId), DEFAULT_WEIGHT));
-            }
-        } catch (Exception e) { }
-        return DEFAULT_WEIGHT;
-    }
-
-    public static synchronized void setLocalWeight(Context ctx, int questionId, int weight) {
-        try {
-            int w = Math.min(Math.max(weight, MIN_WEIGHT), MAX_WEIGHT);
-            JSONObject map = loadWeightsMap(ctx);
-            map.put(String.valueOf(questionId), w);
-            saveWeightsMap(ctx, map);
-            java.util.Set<String> dirty = loadDirtySet(ctx);
-            dirty.add(String.valueOf(questionId));
-            saveDirtySet(ctx, dirty);
-        } catch (Exception e) { }
-    }
 
     /**
-     * Сохранить вес, полученный с сервера, БЕЗ пометки dirty.
-     * Используется при догрузке вопросов: сервер уже знает про этот вес.
-     * Если локально вес уже правился (dirty) — не перезаписываем.
-     * Дефолтный вес не сохраняем, чтобы не раздувать карту.
+     * Отправить на сервер все несинхронизированные ответы (одним батчем).
+     * Идемпотентно: повторный вызов с теми же answer_token не создаст дублей,
+     * сервер сам вернёт их как skipped.
+     *
+     * После успешного ответа сервера:
+     *   - помечаем synced=true у соответствующих вопросов;
+     *   - вопросы с deleted=true и synced=true удаляем полностью.
+     *
+     * Возвращает true, если запрос прошёл.
      */
-    private static synchronized void saveServerWeight(Context ctx, int questionId, int weight) {
-        try {
-            int w = Math.min(Math.max(weight, MIN_WEIGHT), MAX_WEIGHT);
-            if (w == DEFAULT_WEIGHT) return;
-            java.util.Set<String> dirty = loadDirtySet(ctx);
-            if (dirty.contains(String.valueOf(questionId))) return;
-            JSONObject map = loadWeightsMap(ctx);
-            map.put(String.valueOf(questionId), w);
-            saveWeightsMap(ctx, map);
-        } catch (Exception e) { }
-    }
-
-    public static int applyAnswerToLocalWeight(Context ctx, int questionId, boolean correct) {
-        int old = getLocalWeight(ctx, questionId);
-        int w = correct ? Math.max(MIN_WEIGHT, old - 1) : Math.min(MAX_WEIGHT, old + 1);
-        setLocalWeight(ctx, questionId, w);
-        return w;
-    }
-
-    public static int rewardMinutes(Context ctx, JSONObject q) {
-        if (q == null) return 0;
-        int qid = q.optInt("question_id", 0);
-        if (qid > 0) return Math.max(1, getLocalWeight(ctx, qid));
-        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
-        int w = (int) Math.round(q.optDouble("weight", DEFAULT_WEIGHT));
-        return Math.max(1, w);
-    }
-
-    public static int rewardMinutes(JSONObject q) {
-        if (q == null) return 0;
-        if (q.has("minutes")) return Math.max(1, q.optInt("minutes", 1));
-        int w = (int) Math.round(q.optDouble("weight", DEFAULT_WEIGHT));
-        return Math.max(1, w);
-    }
-
-    // ==================================================================
-    // Отправка весов на сервер
-    // ==================================================================
-
-    /** Отправить на сервер ТОЛЬКО те веса, что изменились локально
-     *  и ещё не были отправлены. После успеха очищаем dirty-множество. */
-    public static boolean pushWeightsNow(Context ctx, String fingerprint) {
+    public static boolean pushAnswersNow(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
-        try {
-            java.util.Set<String> dirty = loadDirtySet(ctx);
-            if (dirty.isEmpty()) return true;   // нечего отправлять
 
-            JSONObject local = loadWeightsMap(ctx);
-            JSONObject payload = new JSONObject();
-            for (String key : dirty) {
-                if (local.has(key)) {
-                    payload.put(key, local.optInt(key, DEFAULT_WEIGHT));
+        synchronized (sSyncLock) {
+            JSONArray items = new JSONArray();
+            java.util.Map<String, Integer> tokenToQid = new java.util.HashMap<String, Integer>();
+
+            try {
+                JSONArray cache = loadCache(ctx);
+                for (int i = 0; i < cache.length(); i++) {
+                    JSONObject q = cache.optJSONObject(i);
+                    if (q == null) continue;
+                    if (q.optBoolean("synced", false)) continue;
+                    if (!q.has("answered_at_ms")) continue;
+                    String token = q.optString("answer_token", "");
+                    if (token.length() == 0) continue;
+                    int qid = q.optInt("question_id", 0);
+                    if (qid <= 0) continue;
+
+                    JSONObject it = new JSONObject();
+                    it.put("answer_token", token);
+                    it.put("question_id", qid);
+                    it.put("answer_text", q.optString("user_answer_text", ""));
+                    items.put(it);
+                    tokenToQid.put(token, qid);
                 }
+            } catch (Exception e) {
+                return false;
             }
-            if (payload.length() == 0) {
-                // Ничего валидного в dirty нет — просто чистим.
-                saveDirtySet(ctx, new java.util.HashSet<String>());
+
+            if (items.length() == 0) {
+                cleanupSyncedDeleted(ctx);
                 return true;
             }
 
             JSONObject body = new JSONObject();
-            body.put("fingerprint", fingerprint);
-            body.put("weights", payload);
-            Server.post("/api/weights", body);
-            saveDirtySet(ctx, new java.util.HashSet<String>());
-            return true;
-        } catch (Exception e) {
-            return false;
+            try {
+                body.put("fingerprint", fingerprint);
+                body.put("items", items);
+            } catch (Exception e) {
+                return false;
+            }
+
+            JSONObject resp;
+            try {
+                resp = Server.post("/api/questions/sync", body);
+            } catch (Exception e) {
+                return false;
+            }
+
+            try {
+                JSONArray results = resp.optJSONArray("results");
+                if (results != null) {
+                    JSONArray cache = loadCache(ctx);
+                    for (int i = 0; i < results.length(); i++) {
+                        JSONObject r = results.optJSONObject(i);
+                        if (r == null) continue;
+                        String token = r.optString("answer_token", "");
+                        if (token.length() == 0) continue;
+                        Integer qidObj = tokenToQid.get(token);
+                        if (qidObj == null) continue;
+                        int qid = qidObj;
+                        for (int j = 0; j < cache.length(); j++) {
+                            JSONObject q = cache.optJSONObject(j);
+                            if (q == null) continue;
+                            if (q.optInt("question_id", 0) == qid) {
+                                q.put("synced", true);
+                                break;
+                            }
+                        }
+                    }
+                    saveCache(ctx, cache);
+                }
+                cleanupSyncedDeleted(ctx);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 
-    public static void maybePushWeightsOnZero(Context ctx) {
+    /** Удаляем вопросы, которые уже не показываются и синхронизированы. */
+    public static void cleanupSyncedDeleted(Context ctx) {
         try {
-            long until = AccessState.getUnlockUntil(ctx);
-            long now = System.currentTimeMillis();
-            if (until > now) {
-                prefs(ctx).edit().remove(KEY_WEIGHTS_PUSHED_FOR).apply();
-                return;
+            JSONArray cache = loadCache(ctx);
+            JSONArray fresh = new JSONArray();
+            boolean changed = false;
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                boolean del = q.optBoolean("deleted", false);
+                boolean sync = q.optBoolean("synced", false);
+                if (del && sync) {
+                    changed = true;
+                    continue;
+                }
+                fresh.put(q);
             }
-            long lastPushedFor = prefs(ctx).getLong(KEY_WEIGHTS_PUSHED_FOR, Long.MIN_VALUE);
-            if (lastPushedFor == until) return;
-            prefs(ctx).edit().putLong(KEY_WEIGHTS_PUSHED_FOR, until).commit();
-
-            final String fp = getFingerprint(ctx);
-            if (fp.length() == 0) return;
-            final Context appCtx = ctx.getApplicationContext();
-            new Thread(new Runnable() {
-                public void run() { pushWeightsNow(appCtx, fp); }
-            }).start();
+            if (changed) saveCache(ctx, fresh);
         } catch (Exception e) { }
     }
 
+    /**
+     * Запустить отправку ответов в фоне. Не блокирует вызывающий поток,
+     * не требует сети — если сети нет, следующий ответ попробует снова.
+     */
+    public static void pushAnswersInBackground(final Context ctx, final String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return;
+        final Context appCtx = ctx.getApplicationContext();
+        new Thread(new Runnable() {
+            public void run() {
+                try { pushAnswersNow(appCtx, fingerprint); } catch (Exception ignored) { }
+            }
+        }).start();
+    }
+
     // ==================================================================
-    // Отпечаток устройства
+    // Отпечаток
     // ==================================================================
 
     public static String getFingerprint(Context ctx) {
@@ -396,90 +493,41 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Правило «не чаще раза в час» и выбор вопроса
+    // Выбор вопроса
     // ==================================================================
 
-    private static void markQuestionShown(Context ctx, int questionId) {
-        try {
-            JSONObject o = new JSONObject(prefs(ctx).getString(KEY_SHOWN_IDS, "{}"));
-            o.put(String.valueOf(questionId), System.currentTimeMillis());
-            prefs(ctx).edit().putString(KEY_SHOWN_IDS, o.toString()).commit();
-        } catch (Exception e) { }
-    }
-
-    private static java.util.Map<String, Long> loadShownMap(Context ctx) {
-        java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
-        try {
-            String s = prefs(ctx).getString(KEY_SHOWN_IDS, "{}");
-            JSONObject o = new JSONObject(s);
-            java.util.Iterator<String> it = o.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                shown.put(k, o.optLong(k, 0));
-            }
-        } catch (Exception e) { }
-        return shown;
-    }
-
-    /**
-     * Выбор следующего вопроса:
-     *   1. Убираем показанные менее 1 часа назад.
-     *   2. Определяем максимальный локальный вес среди оставшихся.
-     *   3. Оставляем только вопросы с этим максимальным весом.
-     *   4. Сортируем их по question_id по возрастанию.
-     *   5. Берём первые 20 (или меньше, если их меньше).
-     *   6. Случайно выбираем один из этой двадцатки.
-     *   7. Помечаем как показанный.
-     */
     public static JSONObject pickNext(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
             if (cache.length() == 0) return null;
 
-            final java.util.Map<String, Long> shown = loadShownMap(ctx);
             long now = System.currentTimeMillis();
 
-            // 1. Кандидаты: не показывались ни разу или показывались >= 1 часа назад.
             java.util.List<JSONObject> candidates = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < cache.length(); i++) {
                 JSONObject q = cache.optJSONObject(i);
                 if (q == null) continue;
-                String qid = String.valueOf(q.optInt("question_id"));
-                Long last = shown.get(qid);
-                if (last == null || (now - last) >= HOUR_MS) candidates.add(q);
+                if (q.optBoolean("deleted", false)) continue;
+                long shownAt = q.optLong("shown_at_ms", 0);
+                if (shownAt <= 0 || (now - shownAt) >= HOUR_MS) candidates.add(q);
             }
             if (candidates.isEmpty()) return null;
 
-            JSONObject weightsMap = loadWeightsMap(ctx);
-
-            // 2. Максимальный вес среди кандидатов.
             int maxWeight = Integer.MIN_VALUE;
             for (int i = 0; i < candidates.size(); i++) {
                 JSONObject q = candidates.get(i);
-                int qid = q.optInt("question_id", 0);
-                int w = DEFAULT_WEIGHT;
-                String key = String.valueOf(qid);
-                if (weightsMap.has(key)) {
-                    w = Math.max(MIN_WEIGHT, weightsMap.optInt(key, DEFAULT_WEIGHT));
-                }
+                int w = Math.max(MIN_WEIGHT, q.optInt("weight", DEFAULT_WEIGHT));
                 if (w > maxWeight) maxWeight = w;
             }
 
-            // 3. Оставляем только вопросы с максимальным весом.
             java.util.List<JSONObject> top = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < candidates.size(); i++) {
                 JSONObject q = candidates.get(i);
-                int qid = q.optInt("question_id", 0);
-                int w = DEFAULT_WEIGHT;
-                String key = String.valueOf(qid);
-                if (weightsMap.has(key)) {
-                    w = Math.max(MIN_WEIGHT, weightsMap.optInt(key, DEFAULT_WEIGHT));
-                }
+                int w = Math.max(MIN_WEIGHT, q.optInt("weight", DEFAULT_WEIGHT));
                 if (w == maxWeight) top.add(q);
             }
             if (top.isEmpty()) return null;
 
-            // 4. Сортировка по question_id возрастанию.
             java.util.Collections.sort(top, new java.util.Comparator<JSONObject>() {
                 @Override
                 public int compare(JSONObject a, JSONObject b) {
@@ -489,16 +537,15 @@ public class QuestionStore {
                 }
             });
 
-            // 5. Первые 20 (или все, если их меньше).
             int limit = Math.min(20, top.size());
             java.util.List<JSONObject> pool = top.subList(0, limit);
 
-            // 6. Случайный выбор из двадцатки.
             int idx = (int) (Math.random() * pool.size());
             JSONObject best = pool.get(idx);
 
-            // 7. Помечаем как показанный.
-            markQuestionShown(ctx, best.optInt("question_id"));
+            best.put("shown_at_ms", now);
+            saveCache(ctx, cache);
+
             return best;
         } catch (Exception e) {
             return null;
@@ -507,16 +554,21 @@ public class QuestionStore {
 
     public static long earliestAvailableMs(Context ctx) {
         try {
-            java.util.Map<String, Long> shown = loadShownMap(ctx);
-            if (shown.isEmpty()) return 0;
+            JSONArray cache = loadCache(ctx);
+            long now = System.currentTimeMillis();
             long min = Long.MAX_VALUE;
-            for (Long t : shown.values()) {
-                if (t == null || t <= 0) continue;
-                long ready = t + HOUR_MS;
+            boolean anyShown = false;
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optBoolean("deleted", false)) continue;
+                long shownAt = q.optLong("shown_at_ms", 0);
+                if (shownAt <= 0) continue;
+                anyShown = true;
+                long ready = shownAt + HOUR_MS;
                 if (ready < min) min = ready;
             }
-            if (min == Long.MAX_VALUE) return 0;
-            long now = System.currentTimeMillis();
+            if (!anyShown || min == Long.MAX_VALUE) return 0;
             return min > now ? min : 0;
         } catch (Exception e) {
             return 0;

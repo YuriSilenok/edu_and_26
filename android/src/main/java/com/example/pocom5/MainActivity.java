@@ -2,9 +2,11 @@ package com.example.pocom5;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -18,6 +20,7 @@ import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -34,6 +37,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_RED = Color.rgb(230, 80, 80);
     private static final int COLOR_TEXT = Color.rgb(240, 240, 240);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
+    private static final int COLOR_DISABLED = Color.rgb(90, 90, 100);
 
     public static volatile long quietUntil = 0;
     public static volatile boolean isActivityVisible = false;
@@ -49,6 +53,7 @@ public class MainActivity extends Activity {
     private JSONArray questions;
     private int curIndex = 0;
     private boolean answering = false;
+    private boolean penaltyActive = false;
     private TextView tvQuestion;
     private TextView tvReward;
     private TextView tvStatus;
@@ -60,6 +65,7 @@ public class MainActivity extends Activity {
     private boolean quizPanelBuilt = false;
     private Button btnSubmitQuiz;
     private Button btnBonusDone;
+    private Button btnParentQuiz;
 
     private long unlockUntil = 0;
     private TextView tvUnlock;
@@ -85,6 +91,7 @@ public class MainActivity extends Activity {
     private TextView tvCountdownBig;
     private Button btnSolve;
     private Button btnClose;
+    private Button btnParentUnlocked;
 
     private boolean errorScreenBuilt = false;
     private TextView tvErrorText;
@@ -99,6 +106,8 @@ public class MainActivity extends Activity {
     private boolean bonusQuiz = false;
 
     private static final String PREFS_OFFLINE = "offline_cache";
+    private static final String PREFS_SETUP = "setup_flags";
+    private static final String KEY_AUTOSTART_CONFIRMED = "autostart_confirmed";
 
     // ------------------------------------------------------------------
     // Стартовый экран разрешений
@@ -107,7 +116,8 @@ public class MainActivity extends Activity {
     private boolean haveAllPermissions() {
         return BlockerOverlay.canDrawOverlays(this)
                 && hasNotificationPermission()
-                && isIgnoringBatteryOptimizations();
+                && isIgnoringBatteryOptimizations()
+                && isAutostartConfirmed();
     }
 
     private boolean hasNotificationPermission() {
@@ -125,6 +135,18 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private SharedPreferences setupPrefs() {
+        return getSharedPreferences(PREFS_SETUP, Context.MODE_PRIVATE);
+    }
+
+    private boolean isAutostartConfirmed() {
+        return setupPrefs().getBoolean(KEY_AUTOSTART_CONFIRMED, false);
+    }
+
+    private void setAutostartConfirmed() {
+        setupPrefs().edit().putBoolean(KEY_AUTOSTART_CONFIRMED, true).apply();
     }
 
     private void requestNotificationPermission() {
@@ -146,34 +168,129 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openAutostartSettings() {
+        String manufacturer = "";
+        try {
+            manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase();
+        } catch (Exception ignored) { }
+
+        Intent intent = null;
+
+        try {
+            if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi")
+                    || manufacturer.contains("poco")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.miui.securitycenter",
+                        "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+            } else if (manufacturer.contains("huawei") || manufacturer.contains("honor")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.huawei.systemmanager",
+                        "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"));
+            } else if (manufacturer.contains("oppo") || manufacturer.contains("realme")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.coloros.safecenter",
+                        "com.coloros.safecenter.permission.startup.StartupAppListActivity"));
+            } else if (manufacturer.contains("vivo")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.vivo.permissionmanager",
+                        "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"));
+            } else if (manufacturer.contains("samsung")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.samsung.android.lool",
+                        "com.samsung.android.sm.ui.battery.BatteryActivity"));
+            } else if (manufacturer.contains("asus")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.asus.mobilemanager",
+                        "com.asus.mobilemanager.powersaver.PowerSaverSettings"));
+            } else if (manufacturer.contains("oneplus")) {
+                intent = new Intent();
+                intent.setComponent(new ComponentName(
+                        "com.oneplus.security",
+                        "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"));
+            }
+        } catch (Exception ignored) { }
+
+        boolean started = false;
+        if (intent != null) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                started = true;
+            } catch (Exception ignored) {
+                started = false;
+            }
+        }
+
+        if (!started) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.parse("package:" + getPackageName()));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fallback);
+            } catch (Exception e) {
+                toast("Не удалось открыть настройки — откройте «Настройки → Приложения» вручную");
+            }
+        }
+
+        setAutostartConfirmed();
+    }
+
     private void showPermissionsScreen() {
         permissionsScreenShowing = true;
         root.removeAllViews();
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content);
+
         TextView title = makeText("Настройка защиты", 28, COLOR_ACCENT, true);
         TextView sub = makeText(
-                "Чтобы блокировка срабатывала вовремя — даже когда приложение "
-              + "свёрнуто или экран выключен — выдайте разрешения:",
+                "Чтобы блокировка работала надёжно — даже когда приложение "
+              + "свёрнуто, экран выключен или телефон перезагружен — "
+              + "выдайте разрешения:",
                 16, COLOR_SUB, false);
 
-        root.addView(title);
-        root.addView(makeSpace(8));
-        root.addView(sub);
-        root.addView(makeSpace(16));
+        content.addView(title);
+        content.addView(makeSpace(8));
+        content.addView(sub);
+        content.addView(makeSpace(16));
 
-        addPermissionRow("Поверх других приложений",
+        addPermissionRow(content,
+                "Поверх других приложений",
+                "Нужно, чтобы блокировщик появлялся поверх любых приложений.",
                 BlockerOverlay.canDrawOverlays(this),
                 new Runnable() { public void run() { ensureOverlayPermission(); } });
 
-        addPermissionRow("Уведомления",
+        addPermissionRow(content,
+                "Уведомления",
+                "Нужны, чтобы напоминание о тесте приходило в статус-бар.",
                 hasNotificationPermission(),
                 new Runnable() { public void run() { requestNotificationPermission(); } });
 
-        addPermissionRow("Игнорировать оптимизацию батареи",
+        addPermissionRow(content,
+                "Отключить оптимизацию батареи",
+                "Система может «усыпить» приложение и пропустить момент блокировки. "
+              + "Выберите «Не ограничивать» / «Без ограничений».",
                 isIgnoringBatteryOptimizations(),
                 new Runnable() { public void run() { requestIgnoreBatteryOptimizations(); } });
 
-        root.addView(makeSpace(24));
+        addPermissionRow(content,
+                "Автозапуск приложения",
+                autostartHintText(),
+                isAutostartConfirmed(),
+                new Runnable() { public void run() { openAutostartSettings(); } });
+
+        content.addView(makeSpace(24));
 
         Button ok = makeButton("Продолжить");
         ok.setOnClickListener(new View.OnClickListener() {
@@ -184,10 +301,45 @@ public class MainActivity extends Activity {
                 startServerFlow();
             }
         });
-        root.addView(ok);
+        content.addView(ok);
+
+        root.addView(scroll);
     }
 
-    private void addPermissionRow(String label, boolean granted, final Runnable onRequest) {
+    private String autostartHintText() {
+        String m = "";
+        try { m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(); }
+        catch (Exception ignored) { }
+
+        if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")) {
+            return "На Xiaomi: Настройки → Приложения → Разрешения → Автозапуск. "
+                 + "Найдите «Тренажёр» и включите переключатель.";
+        }
+        if (m.contains("huawei") || m.contains("honor")) {
+            return "На Huawei/Honor: Настройки → Батарея → Запуск приложений. "
+                 + "Для «Тренажёра» выберите «Управлять вручную» и включите все три пункта.";
+        }
+        if (m.contains("oppo") || m.contains("realme")) {
+            return "На OPPO/realme: Настройки → Батарея → Запуск приложений. "
+                 + "Разрешите «Тренажёру» автозапуск и работу в фоне.";
+        }
+        if (m.contains("vivo")) {
+            return "На vivo: Настройки → Батарея → Запуск в фоне. "
+                 + "Разрешите «Тренажёру» автозапуск и фоновую работу.";
+        }
+        if (m.contains("samsung")) {
+            return "На Samsung: Настройки → Обслуживание устройства → Батарея → "
+                 + "Ограничения фоновой работы. Уберите «Тренажёр» из списка ограничений.";
+        }
+        return "Откройте Настройки → Приложения → Тренажёр → Батарея "
+             + "и разрешите автозапуск и фоновую работу.";
+    }
+
+    private void addPermissionRow(LinearLayout parent,
+                                  String label,
+                                  String hint,
+                                  boolean granted,
+                                  final Runnable onRequest) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(8, 12, 8, 12);
@@ -196,9 +348,12 @@ public class MainActivity extends Activity {
                 18, granted ? COLOR_GREEN : COLOR_ACCENT, true);
         row.addView(t);
 
+        TextView h = makeText(hint, 13, COLOR_SUB, false);
+        row.addView(h);
+
         if (!granted) {
             Button b = new Button(this);
-            b.setText("Выдать");
+            b.setText("Открыть настройки");
             b.setTextSize(16);
             b.setTextColor(Color.WHITE);
             b.setBackgroundColor(COLOR_ACCENT);
@@ -207,7 +362,7 @@ public class MainActivity extends Activity {
             });
             row.addView(b);
         }
-        root.addView(row);
+        parent.addView(row);
     }
 
     @Override
@@ -284,6 +439,15 @@ public class MainActivity extends Activity {
         if (intent != null && intent.hasExtra(EXTRA_START_QUIZ)) {
             pendingQuizStart = true;
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (penaltyActive) {
+            toast("Дождитесь окончания штрафного времени");
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void startServerFlow() {
@@ -363,6 +527,10 @@ public class MainActivity extends Activity {
         b.setPadding(8, 8, 8, 8);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                if (penaltyActive) {
+                    toast("Дождитесь окончания штрафного времени");
+                    return;
+                }
                 askPassword("Введите пароль родителя", new Runnable() {
                     public void run() { showParentalPanel(); }
                 });
@@ -428,6 +596,20 @@ public class MainActivity extends Activity {
         root.addView(lock);
         root.addView(makeSpace(16));
 
+        Button cacheBtn = makeButton("Показать кэш вопросов");
+        cacheBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showCacheScreen(); }
+        });
+        root.addView(cacheBtn);
+        root.addView(makeSpace(16));
+
+        Button perms = makeButton("Проверить разрешения");
+        perms.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPermissionsScreen(); }
+        });
+        root.addView(perms);
+        root.addView(makeSpace(16));
+
         Button disable = makeButton("Снять защиту (разрешить удаление)");
         disable.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -460,16 +642,110 @@ public class MainActivity extends Activity {
         root.addView(back);
     }
 
+    // ------------------------------------------------------------------
+    // Экран «Кэш вопросов»
+    // ------------------------------------------------------------------
+
+    private void showCacheScreen() {
+        permissionsScreenShowing = false;
+        root.removeAllViews();
+
+        JSONArray cache = QuestionStore.loadCache(this);
+        int size = cache == null ? 0 : cache.length();
+
+        TextView title = makeText("Кэш вопросов (" + size + ")", 22, COLOR_ACCENT, true);
+        root.addView(title);
+        root.addView(makeSpace(8));
+
+        StringBuilder header = new StringBuilder();
+        header.append("nextLoadId=").append(QuestionStore.getNextLoadId(this))
+              .append("  maxCache=").append(200)
+              .append("\n\n");
+        TextView tvHead = makeText(header.toString(), 12, COLOR_SUB, false);
+        tvHead.setTypeface(android.graphics.Typeface.MONOSPACE);
+        root.addView(tvHead);
+
+        java.text.SimpleDateFormat fmt =
+                new java.text.SimpleDateFormat("HH:mm:ss dd.MM", java.util.Locale.getDefault());
+
+        java.util.List<JSONObject> rows = new java.util.ArrayList<JSONObject>();
+        if (cache != null) {
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q != null) rows.add(q);
+            }
+        }
+
+        java.util.Collections.sort(rows, new java.util.Comparator<JSONObject>() {
+            @Override
+            public int compare(JSONObject a, JSONObject b) {
+                boolean da = a.optBoolean("deleted", false);
+                boolean db = b.optBoolean("deleted", false);
+                if (da != db) return da ? 1 : -1;
+                int wa = a.optInt("weight", 0);
+                int wb = b.optInt("weight", 0);
+                if (wa != wb) return Integer.compare(wb, wa);
+                int ida = a.optInt("question_id", 0);
+                int idb = b.optInt("question_id", 0);
+                return Integer.compare(ida, idb);
+            }
+        });
+
+        final String ROW_FMT    = "%5s  %4s  %2s  %-14s  %s\n";
+        final String HEADER_ROW = String.format(ROW_FMT, "id", "w", "s", "shown", "text");
+
+        StringBuilder body = new StringBuilder();
+        body.append(HEADER_ROW);
+        body.append("────────────────────────────────────────────────\n");
+
+        for (int i = 0; i < rows.size(); i++) {
+            JSONObject q = rows.get(i);
+
+            String idStr = String.valueOf(q.optInt("question_id", 0));
+            String wStr  = String.valueOf(q.optInt("weight", 0));
+
+            String sStr;
+            if (!q.has("answered_at_ms")) {
+                sStr = "·";
+            } else if (q.optBoolean("synced", false)) {
+                sStr = "+";
+            } else {
+                sStr = "-";
+            }
+
+            long shownAt = q.optLong("shown_at_ms", 0);
+            String shownStr = shownAt > 0
+                    ? fmt.format(new java.util.Date(shownAt))
+                    : "—";
+
+            String text = q.optString("text", "");
+            if (q.optBoolean("deleted", false)) {
+                text = text + "  [удалён]";
+            }
+
+            body.append(String.format(ROW_FMT, idStr, wStr, sStr, shownStr, text));
+        }
+
+        TextView tvBody = makeText(body.toString(), 12, COLOR_TEXT, false);
+        tvBody.setTypeface(android.graphics.Typeface.MONOSPACE);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        scroll.addView(tvBody);
+        root.addView(scroll);
+
+        root.addView(makeSpace(16));
+
+        Button back = makeButton("Назад");
+        back.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showParentalPanel(); }
+        });
+        root.addView(back);
+    }
+
     /**
      * Стартовый флоу.
-     *
-     * Новая политика (локальный-first):
-     *   1. Если fingerprint уже известен — сразу показываем UI из локального
-     *      состояния (кэш AccessState/LocalUnlock), ничего не ждём.
-     *      Синхронизацию с сервером запускаем в ФОНЕ (launchBackgroundSync).
-     *   2. Если fingerprint пуст (первый запуск) — единственный блокирующий
-     *      сценарий: нужна регистрация. Она всё равно выполняется в фоновом
-     *      потоке (startServerFlow), а UI показывает лоадер.
      */
     private void initFromServer() {
         boolean hasFingerprint = fingerprint != null && fingerprint.length() > 0;
@@ -477,23 +753,18 @@ public class MainActivity extends Activity {
         if (hasFingerprint) {
             applyLocalStateAndShow();
             if (Server.isNetworkAvailable(this)) {
-                // 1. Догружаем кэш вопросов (до 200, до 10 итераций).
                 new Thread(new Runnable() {
                     public void run() {
                         try {
                             QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
+                            QuestionStore.pushAnswersNow(MainActivity.this, fingerprint);
                         } catch (Exception ignored) { }
                     }
                 }).start();
-                // 2. Параллельно — «синхронизация» (Toast + фоновый поток
-                //    для догрузки и отправки весов по триггеру «1 минута»).
-                //    Здесь можно оставить как было:
-                // launchBackgroundSync("startup");
             }
             return;
         }
 
-        // Первый запуск: fingerprint ещё нет — без сервера не обойтись.
         if (!Server.isNetworkAvailable(this)) {
             showError("Первый запуск требует подключения к интернету.\n"
                     + "Подключитесь и нажмите «Повторить».");
@@ -529,14 +800,11 @@ public class MainActivity extends Activity {
     }
 
     private void applyLocalStateAndShow() {
-        // Таймер считаем ТОЛЬКО локально. Если данных нет — 0.
         unlockUntil = LocalUnlock.get(this);
-        AccessState.setUnlockUntil(this, unlockUntil);   // для MonitorService
+        AccessState.setUnlockUntil(this, unlockUntil);
         MonitorService.start(this);
         applyAccessScreen();
         maybeAutoStartQuiz();
-        // Если таймер уже 0 — самое время отправить веса на сервер.
-        QuestionStore.maybePushWeightsOnZero(this);
     }
 
     private void applyAccessScreen() {
@@ -559,18 +827,9 @@ public class MainActivity extends Activity {
     }
 
     // ==================================================================
-    // Синхронизация с сервером (единая точка входа)
+    // Синхронизация с сервером
     // ==================================================================
 
-    /**
-     * Запускает фоновый поток синхронизации с сервером и показывает Toast.
-     *
-     * Когда вызывается:
-     *   - при старте приложения, если fingerprint уже известен;
-     *   - сразу после первичной регистрации;
-     *   - после верного ответа, за который начислена РОВНО 1 минута
-     *     (см. handleAnswer: earnedMinutes == 1).
-     */
     private void launchBackgroundSync(final String reason) {
         if (fingerprint == null || fingerprint.length() == 0) return;
         if (!Server.isNetworkAvailable(this)) return;
@@ -586,6 +845,7 @@ public class MainActivity extends Activity {
             public void run() {
                 try {
                     QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
+                    QuestionStore.pushAnswersNow(MainActivity.this, fingerprint);
                 } catch (Exception ignored) { }
             }
         }).start();
@@ -641,19 +901,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    /**
-     * Запуск квиза. Работает ТОЛЬКО с локальным кэшем, но при отсутствии
-     * доступных вопросов делает одну попытку подтянуть свежие с сервера.
-     *
-     * Возможные исходы:
-     *   1) pickNext() вернул вопрос     → показываем его;
-     *   2) вопросов нет, сеть есть      → обновляем кэш с сервера и пробуем
-     *      снова; на сервере могут быть новые вопросы, которых нет локально;
-     *   3) после обновления вопросов всё ещё нет, но кэш не пуст
-     *      (все показаны < 24ч)         → выставляем таймер до ближайшего
-     *      доступного через earliestAvailableMs() и показываем экран блокировки;
-     *   4) кэш пуст и сервер не помог   → окончательная ошибка.
-     */
     private void startQuestions(final boolean bonus) {
         startQuestions(bonus, false);
     }
@@ -667,8 +914,6 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Вопросов нет. Сначала — одна попытка подтянуть свежие с сервера:
-        // вдруг родитель добавил новые.
         if (!retried
                 && fingerprint != null && fingerprint.length() > 0
                 && Server.isNetworkAvailable(this)) {
@@ -686,9 +931,6 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Сервер не помог. Если в кэше вопросы есть, но все показаны <24ч —
-        // просто сообщаем пользователю. НЕ трогаем unlockUntil: приложение
-        // не имеет права продлевать доступ из-за нехватки вопросов.
         if (QuestionStore.hasQuestions(this)) {
             long nextMs = QuestionStore.earliestAvailableMs(this);
             long now = System.currentTimeMillis();
@@ -701,9 +943,6 @@ public class MainActivity extends Activity {
                                         + "Следующий появится через "
                                         + formatRemaining(remain),
                                 Toast.LENGTH_LONG).show();
-                        // Возвращаемся на экран, соответствующий текущему таймеру:
-                        // разблокирован — если unlockUntil ещё в будущем,
-                        // заблокирован — если уже истёк.
                         applyAccessScreen();
                     }
                 });
@@ -711,12 +950,11 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Совсем ничего нет — кэш пуст даже после попытки обновления.
         if (bonus) applyAccessScreen();
         else showError("Нет вопросов для тренировки:\n"
                 + "кэш пуст, а сервер недоступен");
     }
-    /** «N ч M мин» / «M мин» для сообщений о времени ожидания. */
+
     private String formatRemaining(long ms) {
         if (ms < 0) ms = 0;
         long totalMin = ms / 60000L;
@@ -816,7 +1054,13 @@ public class MainActivity extends Activity {
             btnBonusDone.setTextSize(18);
             btnBonusDone.setBackgroundColor(COLOR_BG);
             btnBonusDone.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { finishBonusQuiz(); }
+                public void onClick(View v) {
+                    if (penaltyActive) {
+                        toast("Дождитесь окончания штрафного времени");
+                        return;
+                    }
+                    finishBonusQuiz();
+                }
             });
 
             tvStatus = makeText(" ", 18, COLOR_SUB, false);
@@ -824,6 +1068,8 @@ public class MainActivity extends Activity {
             tvNextHint = makeText("", 18, COLOR_ACCENT, true);
             tvNextHint.setGravity(android.view.Gravity.CENTER);
             tvNextHint.setVisibility(View.GONE);
+
+            btnParentQuiz = makeParentButton();
 
             root.addView(tvUnlock);
             root.addView(makeSpace(8));
@@ -836,6 +1082,8 @@ public class MainActivity extends Activity {
             root.addView(tvStatus);
             root.addView(makeSpace(4));
             root.addView(tvNextHint);
+            root.addView(makeSpace(24));
+            root.addView(btnParentQuiz);
             quizPanelBuilt = true;
         } else {
             root.removeAllViews();
@@ -850,6 +1098,8 @@ public class MainActivity extends Activity {
             root.addView(tvStatus);
             root.addView(makeSpace(4));
             root.addView(tvNextHint);
+            root.addView(makeSpace(24));
+            root.addView(btnParentQuiz);
         }
 
         int minutes = questionRewardMinutes(q);
@@ -865,6 +1115,7 @@ public class MainActivity extends Activity {
             tvNextHint.setText("");
             tvNextHint.setVisibility(View.GONE);
         }
+
         if (btnBonusDone.getParent() == null && bonusQuiz) {
             answersPanel.addView(makeSpace(8));
             answersPanel.addView(btnBonusDone);
@@ -889,7 +1140,7 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Обратный отсчёт до следующего вопроса (после неверного ответа)
+    // Обратный отсчёт до следующего вопроса
     // ------------------------------------------------------------------
 
     private void startNextQuestionCountdown(final long totalMs) {
@@ -940,7 +1191,28 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Таймер доступа к телефону
+    // Штрафная пауза
+    // ------------------------------------------------------------------
+
+    private void setPenaltyButtonsLocked(final boolean locked) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (btnBonusDone != null) {
+                    btnBonusDone.setEnabled(!locked);
+                    btnBonusDone.setBackgroundColor(locked ? COLOR_DISABLED : COLOR_BG);
+                    btnBonusDone.setTextColor(locked ? COLOR_SUB : Color.WHITE);
+                }
+                if (btnParentQuiz != null) {
+                    btnParentQuiz.setEnabled(!locked);
+                    btnParentQuiz.setBackgroundColor(locked ? COLOR_DISABLED : COLOR_BG);
+                    btnParentQuiz.setTextColor(locked ? COLOR_SUB : Color.WHITE);
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Таймер доступа
     // ------------------------------------------------------------------
 
     private void startUnlockTicker() {
@@ -980,9 +1252,6 @@ public class MainActivity extends Activity {
                 tvUnlock.setTextColor(COLOR_RED);
             }
         }
-
-        // Таймер достиг нуля — отправляем веса на сервер (один раз на это событие).
-        QuestionStore.maybePushWeightsOnZero(this);
 
         if (left <= 0 && onUnlockedScreen) {
             onUnlockedScreen = false;
@@ -1040,9 +1309,6 @@ public class MainActivity extends Activity {
         blockerActive = false;
     }
 
-    /**
-     * Отправка ответа. Работает ТОЛЬКО локально.
-     */
     private void submitAnswerText() {
         if (!answering || fingerprint.length() == 0) return;
         answering = false;
@@ -1084,16 +1350,11 @@ public class MainActivity extends Activity {
         if (newUntil > 0) {
             unlockUntil = newUntil;
             AccessState.setUnlockUntil(this, newUntil);
-            LocalUnlock.set(this, newUntil);   // синхронизировать с локальным хранилищем
+            LocalUnlock.set(this, newUntil);
             startUnlockTicker();
             runOnUiThread(new Runnable() {
                 public void run() { updateUnlockTimerUi(); }
             });
-        }
-
-        // Синхронизация: только верный ответ ровно на 1 минуту.
-        if (correct && earnedMinutes == 1) {
-            launchBackgroundSync("correct-answer-1min");
         }
 
         long msPause = 1000;
@@ -1121,10 +1382,17 @@ public class MainActivity extends Activity {
         });
 
         if (!correct) {
+            penaltyActive = true;
+            setPenaltyButtonsLocked(true);
             startNextQuestionCountdown(fMsPause);
         }
 
         try { Thread.sleep(fMsPause); } catch (Exception e) { }
+
+        if (!correct) {
+            penaltyActive = false;
+            setPenaltyButtonsLocked(false);
+        }
 
         runOnUiThread(new Runnable() {
             public void run() {
@@ -1155,10 +1423,6 @@ public class MainActivity extends Activity {
                         showError("Ошибка перехода к следующему вопросу:\n" + e.getMessage());
                     }
                 } else {
-                    // Больше нет вопросов для показа. Зовём startQuestions:
-                    // она попробует подтянуть новые с сервера и, если их
-                    // нет, выставит таймер до ближайшего доступного или
-                    // покажет финальную ошибку.
                     if (bonusQuiz && unlockUntil > System.currentTimeMillis()) {
                         bonusQuiz = false;
                     }
@@ -1169,6 +1433,10 @@ public class MainActivity extends Activity {
     }
 
     private void finishBonusQuiz() {
+        if (penaltyActive) {
+            toast("Дождитесь окончания штрафного времени");
+            return;
+        }
         bonusQuiz = false;
         answering = false;
         stopNextQuestionCountdown();
@@ -1191,7 +1459,7 @@ public class MainActivity extends Activity {
 
     private JSONArray loadQuestionCache() { return QuestionStore.loadCache(this); }
 
-   private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(this, q); }
+    private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(this, q); }
 
     private String normalizeMathAnswer(String text) {
         String t = (text == null ? "" : text).trim();
@@ -1221,11 +1489,14 @@ public class MainActivity extends Activity {
             String correctAnswer = found.optString("correct_answer", "");
             boolean correct = normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
 
-            // Награда = текущий локальный вес (ДО изменения).
             int minutes = questionRewardMinutes(found);
 
-            // Обновляем локальный вес по результату ответа.
-            int newWeight = QuestionStore.applyAnswerToLocalWeight(MainActivity.this, qid, correct);
+            int newWeight = QuestionStore.applyAnswer(MainActivity.this, qid, correct);
+            QuestionStore.setAnswerFields(MainActivity.this, qid, correct, newWeight, text);
+
+            // Сразу после фиксации полей ответа — отправляем в фоне.
+            // Никаких условий по таймеру: сработает в момент ответа.
+            QuestionStore.pushAnswersInBackground(MainActivity.this, fingerprint);
 
             if (correct) {
                 long now = System.currentTimeMillis();
@@ -1245,7 +1516,7 @@ public class MainActivity extends Activity {
             result.put("correct_answer", correctAnswer);
             JSONObject ar = new JSONObject();
             ar.put("added_minutes", correct ? minutes : 0);
-            ar.put("new_weight", newWeight); 
+            ar.put("new_weight", newWeight);
             result.put("answer_result", ar);
             result.put("next_question", pickOfflineQuestion());
             return result;
@@ -1281,6 +1552,8 @@ public class MainActivity extends Activity {
                         public void onClick(View v) { finish(); }
                     });
 
+                    btnParentUnlocked = makeParentButton();
+
                     root.addView(tvUnlockedTitle);
                     root.addView(makeSpace(16));
                     root.addView(tvUnlockedSub);
@@ -1290,6 +1563,8 @@ public class MainActivity extends Activity {
                     root.addView(btnSolve);
                     root.addView(makeSpace(12));
                     root.addView(btnClose);
+                    root.addView(makeSpace(24));
+                    root.addView(btnParentUnlocked);
                     unlockedScreenBuilt = true;
                 } else {
                     root.removeAllViews();
@@ -1302,6 +1577,8 @@ public class MainActivity extends Activity {
                     root.addView(btnSolve);
                     root.addView(makeSpace(12));
                     root.addView(btnClose);
+                    root.addView(makeSpace(24));
+                    root.addView(btnParentUnlocked);
                 }
                 updateUnlockTimerUi();
             }
@@ -1465,6 +1742,8 @@ public class MainActivity extends Activity {
         tvCountdownBig = null;
         btnSolve = null;
         btnClose = null;
+        btnParentUnlocked = null;
+        btnParentQuiz = null;
         tvErrorText = null;
         btnErrorRetry = null;
         tvLoading = null;
@@ -1488,6 +1767,11 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         isActivityVisible = true;
+        // На случай, если fingerprint потерялся в поле — подтянуть из хранилища.
+        if (fingerprint == null || fingerprint.length() == 0) {
+            String fp = QuestionStore.getFingerprint(this);
+            if (fp != null && fp.length() > 0) fingerprint = fp;
+        }
         MonitorService.start(this);
         if (permissionsScreenShowing) showPermissionsScreen();
         if (fingerprint.length() > 0) startUnlockTicker();
