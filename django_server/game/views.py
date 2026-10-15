@@ -5,14 +5,13 @@
 
 ВРЕМЯ:
   Единственная точка правды по «текущему времени» на сервере — client_now()
-  из logic.py. Все времена (updated_at у весов, shown_at, cutoff’ы) берутся
-  в зоне клиента (МСК, UTC+3) и сохраняются как naïve.
+  из constants.py. Все времена берутся в зоне клиента (МСК, UTC+3) и
+  сохраняются как naïve.
 
-СИНХРОНИЗАЦИЯ ОТВЕТОВ:
-  Клиент присылает пакет items в /api/questions/sync. На каждый ответ
-  клиент генерирует НОВЫЙ answer_token. Дополнительно клиент присылает
-  weight_after — вес, который уже установлен у себя. Сервер применяет
-  weight_after напрямую, чтобы гарантированно совпасть с клиентом.
+ВЕСА:
+  Диапазон — [0, 1000]. 0 допустим и означает «ученик знает назубок».
+  Клиент присылает готовое значение weight_after, сервер сохраняет его
+  как есть. Никаких «+1/−1» и «подкруток до 1» на стороне сервера нет.
 """
 from __future__ import annotations
 
@@ -26,10 +25,16 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from .constants import (
+    WEIGHT_DEFAULT,
+    WEIGHT_MAX,
+    WEIGHT_MIN,
+    CLIENT_TZ,
+    client_now,
+)
 from .logic import (
     access_minutes,
     cleanup_old_shows,
-    client_now,
     default_topic,
     device_fingerprint,
     device_weight,
@@ -43,10 +48,6 @@ from .logic import (
     success_weight,
 )
 from .models import (
-    CLIENT_TZ,
-    DEFAULT_WEIGHT,
-    MIN_WEIGHT,
-    MAX_WEIGHT_LOCAL,
     Device,
     DeviceWeight,
     Question,
@@ -96,6 +97,13 @@ def _get_or_create_device(fingerprint: str) -> Device:
 
 
 def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
+    """Время ответа, приведённое к зоне клиента (МСК) как naïve datetime.
+
+    Клиент передаёт answered_at_ms (unix-мс, абсолют). Здесь:
+      1. переводим unix-мс в UTC-aware datetime;
+      2. переводим в CLIENT_TZ;
+      3. снимаем tzinfo → naïve.
+    """
     ms = item.get("answered_at_ms")
     if ms is not None:
         try:
@@ -136,6 +144,12 @@ def _find_show(device: Device, token: str) -> Optional[QuestionShow]:
 
 
 def _apply_answer(device: Device, q: Question, answer_text: str) -> Dict[str, Any]:
+    """Пересчёт веса по правилу +1/−1.
+
+    Используется как fallback, если клиент не прислал weight_after.
+    Для клиентов, которые прислали weight_after, вызывающая вьюха
+    перезапишет результат.
+    """
     correct = normalize_math_answer(answer_text) == normalize_math_answer(q.correct_answer)
     cur = device_weight(device, q)
 
@@ -304,10 +318,9 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 # POST /api/questions/sync
 #
-# Идемпотентно по answer_token. Дополнительно принимает weight_after —
-# вес, который уже стоит у клиента. Если поле есть, сервер выставляет
-# его в DeviceWeight принудительно, чтобы гарантированно совпадать с
-# клиентом, даже если расчёт по (correct) дал бы другое значение.
+# Принимает пакет офлайн-ответов. Клиент присылает готовое значение
+# weight_after — сервер сохраняет его без пересчёта. Диапазон [0, 1000],
+# 0 допустим и означает «ученик знает назубок».
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -359,15 +372,15 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                 results.append({"answer_token": token, "status": "skipped"})
                 continue
 
+            # Fallback: +1/−1. Если клиент прислал weight_after — ниже
+            # перезапишем.
             result = _apply_answer(dev, q, answer_text)
 
-            # Если клиент прислал weight_after — перезаписываем вес этим
-            # значением. Это гарантирует совпадение клиента и сервера,
-            # даже если правило +/-1 на сервере дало бы другой результат.
+            # Клиент — источник правды по весу. Диапазон [0, 1000], 0 допустим.
             if weight_after is not None:
                 try:
                     w = int(weight_after)
-                    w = max(MIN_WEIGHT, min(MAX_WEIGHT_LOCAL, w))
+                    w = min(max(w, WEIGHT_MIN), WEIGHT_MAX)
                     set_device_weight(dev, q, w)
                     result["new_weight"] = w
                 except (TypeError, ValueError):
@@ -456,7 +469,7 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
     weight_map = {}
     if q_ids:
         weight_map = {
-            r.question_id: max(int(r.weight), MIN_WEIGHT)
+            r.question_id: max(int(r.weight), WEIGHT_MIN)
             for r in DeviceWeight.objects.filter(
                 device_id=dev.id, question_id__in=q_ids
             )
@@ -464,7 +477,7 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
 
     payload = []
     for q in page:
-        w = weight_map.get(q.id, DEFAULT_WEIGHT)
+        w = weight_map.get(q.id, WEIGHT_DEFAULT)
         payload.append(
             {
                 "question_id": q.id,
@@ -547,16 +560,16 @@ def _api_weights_get(request: HttpRequest) -> JsonResponse:
     if qids:
         qs = qs.filter(question_id__in=qids)
 
-    weights = {r.question_id: max(int(r.weight), MIN_WEIGHT) for r in qs}
+    weights = {r.question_id: max(int(r.weight), WEIGHT_MIN) for r in qs}
     if qids:
         for qid in qids:
-            weights.setdefault(qid, DEFAULT_WEIGHT)
+            weights.setdefault(qid, WEIGHT_DEFAULT)
 
     return JsonResponse(
         {
             "weights": weights,
-            "default_weight": DEFAULT_WEIGHT,
-            "min_weight": MIN_WEIGHT,
+            "default_weight": WEIGHT_DEFAULT,
+            "min_weight": WEIGHT_MIN,
         }
     )
 
@@ -578,7 +591,7 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     elif isinstance(weights, list):
         try:
             pairs = [
-                (int(it.get("question_id")), int(it.get("weight", DEFAULT_WEIGHT)))
+                (int(it.get("question_id")), int(it.get("weight", WEIGHT_DEFAULT)))
                 for it in weights
             ]
         except (TypeError, ValueError, AttributeError):
@@ -598,7 +611,8 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     if not pairs:
         return JsonResponse({"updated": 0})
 
-    pairs = [(qid, min(max(int(w), MIN_WEIGHT), 1000)) for qid, w in pairs]
+    # Диапазон [0, 1000]. 0 допустим.
+    pairs = [(qid, min(max(int(w), WEIGHT_MIN), WEIGHT_MAX)) for qid, w in pairs]
 
     existing = {
         r.question_id: r
@@ -680,7 +694,7 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
     weight_map = {}
     if q_ids:
         weight_map = {
-            r.question_id: max(int(r.weight), MIN_WEIGHT)
+            r.question_id: max(int(r.weight), WEIGHT_MIN)
             for r in DeviceWeight.objects.filter(
                 device_id=dev.id, question_id__in=q_ids
             )
@@ -688,7 +702,7 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
 
     payload = []
     for q in page:
-        w = weight_map.get(q.id, DEFAULT_WEIGHT)
+        w = weight_map.get(q.id, WEIGHT_DEFAULT)
         payload.append(
             {
                 "question_id": q.id,

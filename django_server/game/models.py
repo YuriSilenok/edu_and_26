@@ -6,27 +6,21 @@
 
 Русские verbose_name нужны, чтобы в админке всё отображалось по-русски.
 
+КОНСТАНТЫ:
+  Числовые правила веса и часовой пояс клиента живут в game/constants.py.
+  Здесь только импорт — чтобы значения были едиными для всего проекта и
+  не размножались по файлам.
+
 ВРЕМЯ:
   Все «текущие» времена по умолчанию берутся в зоне клиента (МСК, UTC+3)
-  и сохраняются как naïve (USE_TZ=False). Это значит, что в админке они
-  отображаются ровно так, как их видел ученик на своём устройстве.
+  и сохраняются как naïve (USE_TZ=False). В админке они отображаются
+  ровно так, как их видел ученик на своём устройстве.
 """
 from __future__ import annotations
 
-import datetime as dt
-
 from django.db import models
 
-DEFAULT_WEIGHT = 5
-MIN_WEIGHT = 1
-MAX_WEIGHT_LOCAL = 1000
-
-CLIENT_TZ = dt.timezone(dt.timedelta(hours=3))   # МСК, UTC+3
-
-
-def _now():
-    """Текущее время в зоне клиента (МСК), naïve — как хранит БД."""
-    return dt.datetime.now(CLIENT_TZ).replace(tzinfo=None)
+from .constants import WEIGHT_DEFAULT, client_now
 
 
 class Subject(models.Model):
@@ -110,7 +104,7 @@ class Question(models.Model):
         help_text="Снимите галочку, чтобы временно не показывать вопрос",
     )
     created_at = models.DateTimeField(
-        default=_now,
+        default=client_now,
         verbose_name="Создан",
     )
 
@@ -139,7 +133,7 @@ class Device(models.Model):
         verbose_name="Имя ученика / устройства",
     )
     created_at = models.DateTimeField(
-        default=_now,
+        default=client_now,
         verbose_name="Зарегистрировано",
     )
 
@@ -194,7 +188,7 @@ class QuestionShow(models.Model):
         verbose_name="Устройство",
     )
     shown_at = models.DateTimeField(
-        default=_now,
+        default=client_now,
         db_index=True,
         verbose_name="Показан",
     )
@@ -224,7 +218,11 @@ class QuestionShow(models.Model):
 
 
 class DeviceWeight(models.Model):
-    """Персональный вес вопроса для конкретного устройства."""
+    """Персональный вес вопроса для конкретного устройства.
+
+    Диапазон — [0, 1000]. 0 означает «ученик знает вопрос назубок»;
+    клиент перестаёт его показывать. Сервер хранит 0 без подкруток.
+    """
 
     device = models.ForeignKey(
         Device,
@@ -239,12 +237,12 @@ class DeviceWeight(models.Model):
         verbose_name="Вопрос",
     )
     weight = models.IntegerField(
-        default=DEFAULT_WEIGHT,
+        default=WEIGHT_DEFAULT,
         verbose_name="Вес",
-        help_text="1 — ученик знает вопрос хорошо, 1000 — совсем не знает",
+        help_text="0 — ученик знает вопрос назубок, 1000 — совсем не знает",
     )
     updated_at = models.DateTimeField(
-        default=_now,
+        default=client_now,
         verbose_name="Обновлён",
     )
 

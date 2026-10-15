@@ -1,4 +1,10 @@
-"""Игровая логика: веса, отпечатки, нормализация ответов, выбор вопроса."""
+"""Игровая логика: веса, отпечатки, нормализация ответов, выбор вопроса.
+
+ВЕСА:
+  Диапазон веса — [0, 1000]. 0 означает «ученик знает вопрос назубок».
+  Клиент — источник правды: он присылает готовое значение weight_after,
+  а не «+1/−1». Сервер сохраняет его без пересчёта.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,10 +15,13 @@ from typing import List, Optional
 
 from django.db.models import Count
 
+from .constants import (
+    WEIGHT_DEFAULT,
+    WEIGHT_MAX,
+    WEIGHT_MIN,
+    client_now,
+)
 from .models import (
-    CLIENT_TZ,
-    DEFAULT_WEIGHT,
-    MIN_WEIGHT,
     Device,
     DeviceWeight,
     Question,
@@ -20,21 +29,6 @@ from .models import (
     Subject,
     Topic,
 )
-
-# ---------------------------------------------------------------------------
-# Пользовательские константы (совместимы с SQLAlchemy-версией)
-# ---------------------------------------------------------------------------
-MAX_WEIGHT = 1000
-
-
-def client_now() -> dt.datetime:
-    """Текущее время в зоне клиента (МСК), naïve — как хранит БД.
-
-    Используется везде, где нужно «сейчас»: и в дефолтах моделей, и в
-    сравнениях cutoff. Единственная точка правды по «текущему времени» —
-    чтобы всё в проекте было в одной зоне и не требовало конвертаций.
-    """
-    return dt.datetime.now(CLIENT_TZ).replace(tzinfo=None)
 
 
 def device_fingerprint(android_id: str) -> str:
@@ -55,11 +49,13 @@ def normalize_math_answer(text: str) -> str:
 
 
 def success_weight(cur: int) -> int:
-    return max(MIN_WEIGHT, int(cur or DEFAULT_WEIGHT) - 1)
+    """Вес после верного ответа: −1, но не ниже WEIGHT_MIN."""
+    return max(WEIGHT_MIN, int(cur or WEIGHT_DEFAULT) - 1)
 
 
 def failure_weight(cur: int) -> int:
-    return min(MAX_WEIGHT, int(cur or DEFAULT_WEIGHT) + 1)
+    """Вес после неверного ответа: +1, но не выше WEIGHT_MAX."""
+    return min(WEIGHT_MAX, int(cur or WEIGHT_DEFAULT) + 1)
 
 
 def iso_utc(value: Optional[dt.datetime]) -> Optional[str]:
@@ -74,25 +70,33 @@ def iso_utc(value: Optional[dt.datetime]) -> Optional[str]:
 # Персональные веса
 # ---------------------------------------------------------------------------
 def device_weight(device: Device, question: Question) -> int:
+    """Текущий вес вопроса для устройства.
+
+    Если записи нет — WEIGHT_DEFAULT. Если в записи вес 0 — возвращаем 0
+    (это валидное значение, «знает назубок»).
+    """
     if device is None or device.id is None or question is None or question.id is None:
-        return DEFAULT_WEIGHT
+        return WEIGHT_DEFAULT
     row = (
         DeviceWeight.objects.filter(
             device_id=device.id, question_id=question.id
         ).first()
     )
     if row is None:
-        return int(DEFAULT_WEIGHT)
-    return max(int(row.weight or DEFAULT_WEIGHT), MIN_WEIGHT)
+        return WEIGHT_DEFAULT
+    w = row.weight if row.weight is not None else WEIGHT_DEFAULT
+    return max(int(w), WEIGHT_MIN)
 
 
 def set_device_weight(device: Device, question: Question, value: int) -> int:
+    """Записать вес. Диапазон [0, 1000] — 0 допустим.
+
+    updated_at проставляется явно, потому что update_or_create не применяет
+    default к полям, которых нет в defaults.
+    """
     if device is None or question is None:
-        return DEFAULT_WEIGHT
-    weight = min(max(int(value), MIN_WEIGHT), MAX_WEIGHT)
-    # updated_at проставляем ЯВНО: update_or_create не применяет default
-    # к полям, которых нет в defaults, — без этого при обновлении старой
-    # записи осталась бы старая отметка времени.
+        return WEIGHT_DEFAULT
+    weight = min(max(int(value), WEIGHT_MIN), WEIGHT_MAX)
     DeviceWeight.objects.update_or_create(
         device_id=device.id,
         question_id=question.id,
@@ -130,7 +134,9 @@ def cleanup_old_shows(days: int = 30) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Выбор вопроса по весам (аналог random.choices) с правилом 24 часов
+# Выбор вопроса по весам с правилом 24 часов.
+# Используется в /api/questions/start и /api/questions/answer —
+# как fallback для клиентов, которые не держат локальный кэш.
 # ---------------------------------------------------------------------------
 def pick_weighted_question(
     device: Device, topic: Optional[Topic] = None
@@ -153,10 +159,13 @@ def pick_weighted_question(
     weight_rows = DeviceWeight.objects.filter(
         device_id=device.id, question_id__in=q_ids
     )
-    wmap = {r.question_id: max(int(r.weight), MIN_WEIGHT) for r in weight_rows}
+    # 0 — валидный вес. random.choices корректно обрабатывает нулевые веса
+    # (такие вопросы никогда не выбираются). Если сумма весов нулевая,
+    # random.choices выбросит ошибку — предусматриваем fallback ниже.
+    wmap = {r.question_id: max(int(r.weight), WEIGHT_MIN) for r in weight_rows}
 
     def weights(qs: List[Question]) -> List[int]:
-        return [wmap.get(q.id, DEFAULT_WEIGHT) for q in qs]
+        return [wmap.get(q.id, WEIGHT_DEFAULT) for q in qs]
 
     shown_ids = set(
         QuestionShow.objects.filter(
@@ -166,7 +175,11 @@ def pick_weighted_question(
 
     candidates = [q for q in questions if q.id not in shown_ids]
     if candidates:
-        return random.choices(candidates, weights=weights(candidates), k=1)[0]
+        ws = weights(candidates)
+        if sum(ws) > 0:
+            return random.choices(candidates, weights=ws, k=1)[0]
+        # Все веса 0 — выбираем любой равновероятно.
+        return random.choice(candidates)
 
     # Fallback: правило 24ч исчерпано — штрафуем самые частые показы
     counts = {
@@ -182,16 +195,17 @@ def pick_weighted_question(
 
     def fallback_weights(qs: List[Question]) -> List[int]:
         return [
-            max(MIN_WEIGHT, wmap.get(q.id, DEFAULT_WEIGHT) - counts.get(q.id, 0))
+            max(0, wmap.get(q.id, WEIGHT_DEFAULT) - counts.get(q.id, 0))
             for q in qs
         ]
 
     fallback_candidates = [q for q in questions if q.enabled]
     if not fallback_candidates:
         return None
-    return random.choices(
-        fallback_candidates, weights=fallback_weights(fallback_candidates), k=1
-    )[0]
+    ws = fallback_weights(fallback_candidates)
+    if sum(ws) > 0:
+        return random.choices(fallback_candidates, weights=ws, k=1)[0]
+    return random.choice(fallback_candidates)
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +223,7 @@ def default_topic() -> Optional[Topic]:
 
 
 def access_minutes(device: Device, question: Question) -> int:
+    """Сколько минут даёт верный ответ. Минимум 1, даже если вес 0."""
     if question is None:
         return 0
     return max(1, device_weight(device, question))
