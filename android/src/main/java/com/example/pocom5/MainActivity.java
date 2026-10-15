@@ -388,7 +388,8 @@ public class MainActivity extends Activity {
 
         String cachedFp = QuestionStore.getFingerprint(this);
         if (cachedFp != null && cachedFp.length() > 0) fingerprint = cachedFp;
-        Log.i(LOG_TAG, "onCreate: fingerprint=" + (fingerprint.isEmpty() ? "<empty>" : fingerprint.substring(0, 8)));
+        Log.i(LOG_TAG, "onCreate: fingerprint="
+                + (fingerprint.isEmpty() ? "<empty>" : fingerprint.substring(0, 8)));
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -750,6 +751,12 @@ public class MainActivity extends Activity {
 
     /**
      * Стартовый флоу.
+     *
+     * Если fingerprint уже есть — синхронизируемся в фоне:
+     *   - topUpQuestionCache — догружаем новые вопросы;
+     *   - pushAnswersNow — отправляем накопленные несинхронизированные ответы;
+     *   - refreshWeightsInBackground — подтягиваем актуальные веса для уже
+     *     лежащих в кэше вопросов (устраняет рассинхрон с сервером).
      */
     private void initFromServer() {
         boolean hasFingerprint = fingerprint != null && fingerprint.length() > 0;
@@ -762,6 +769,8 @@ public class MainActivity extends Activity {
                         try {
                             QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
                             QuestionStore.pushAnswersNow(MainActivity.this, fingerprint);
+                            QuestionStore.refreshWeightsFromServer(
+                                    MainActivity.this, fingerprint);
                         } catch (Exception ignored) { }
                     }
                 }).start();
@@ -850,6 +859,7 @@ public class MainActivity extends Activity {
                 try {
                     QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
                     QuestionStore.pushAnswersNow(MainActivity.this, fingerprint);
+                    QuestionStore.refreshWeightsFromServer(MainActivity.this, fingerprint);
                 } catch (Exception ignored) { }
             }
         }).start();
@@ -1257,8 +1267,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        // ВАЖНО: никаких сетевых вызовов здесь нет и быть не должно.
-
         if (left <= 0 && onUnlockedScreen) {
             onUnlockedScreen = false;
             showLocked();
@@ -1507,8 +1515,6 @@ public class MainActivity extends Activity {
             int newWeight = QuestionStore.applyAnswer(MainActivity.this, qid, correct);
             QuestionStore.setAnswerFields(MainActivity.this, qid, correct, newWeight, text);
 
-            // Отправляем немедленно, в отдельном потоке. Никаких условий
-            // по таймеру: триггер — именно ответ пользователя.
             Log.i(LOG_TAG, "answerOffline: ответ зафиксирован (qid=" + qid
                     + ", correct=" + correct + ", weight=" + newWeight
                     + ") — запускаем синхронизацию");

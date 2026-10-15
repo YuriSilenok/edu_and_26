@@ -36,7 +36,15 @@ import org.json.JSONObject;
  * ВРЕМЯ ОТВЕТА:
  *   Клиент передаёт только answered_at_ms (unix-мс). Абсолютный момент,
  *   не зависящий от часового пояса устройства. Сервер сам приводит его
- *   к нужной зоне (см. _parse_answered_at в game/views.py).
+ *   к нужной зоне.
+ *
+ * СИНХРОНИЗАЦИЯ ВЕСОВ:
+ *   Клиент — источник правды по весу. Вместе с каждым ответом отправляется
+ *   weight_after — то, что клиент уже выставил у себя. Сервер применяет
+ *   именно это значение, чтобы не разойтись с клиентом ни при каких
+ *   обстоятельствах. Дополнительно refreshWeightsFromServer() подтягивает
+ *   актуальные веса для вопросов, уже лежащих в кэше (например, если их
+ *   кто-то поправил через админку).
  */
 public class QuestionStore {
 
@@ -237,13 +245,7 @@ public class QuestionStore {
     /**
      * Зафиксировать в JSON-объекте вопроса информацию об ответе:
      * НОВЫЙ токен, время, верно/неверно, вес после ответа, текст ответа
-     * ученика. Флаг synced сбрасывается, чтобы запись ушла в следующей
-     * отправке, даже если вопрос уже синхронизировался ранее.
-     *
-     * Новый токен генерируется КАЖДЫЙ раз, а не один раз на вопрос. Это
-     * ключевое отличие: сервер сопоставляет ответы по answer_token, и если
-     * присылать один и тот же токен дважды, вторая отправка будет отброшена
-     * как already_answered, а вес в DeviceWeight не обновится.
+     * ученика. Флаг synced сбрасывается.
      */
     public static void setAnswerFields(Context ctx, int questionId,
                                        boolean correct,
@@ -389,11 +391,15 @@ public class QuestionStore {
                     it.put("question_id", qid);
                     it.put("answer_text", q.optString("user_answer_text", ""));
 
-                    // Единственное поле времени — unix-мс. Абсолют, не зависит
-                    // от зоны устройства. Сервер сам приведёт его к нужной зоне.
                     long answeredAtMs = q.optLong("answered_at_ms", 0);
                     if (answeredAtMs > 0) {
                         it.put("answered_at_ms", answeredAtMs);
+                    }
+
+                    // weight_after — то, что клиент уже выставил у себя.
+                    // Сервер выставит ровно это значение, чтобы не разойтись.
+                    if (q.has("weight_after")) {
+                        it.put("weight_after", q.optInt("weight_after", DEFAULT_WEIGHT));
                     }
 
                     items.put(it);
@@ -438,18 +444,30 @@ public class QuestionStore {
                         JSONObject r = results.optJSONObject(i);
                         if (r == null) continue;
                         String token = r.optString("answer_token", "");
+                        String status = r.optString("status", "");
                         if (token.length() == 0) continue;
                         Integer qidObj = tokenToQid.get(token);
                         if (qidObj == null) continue;
                         int qid = qidObj;
-                        for (int j = 0; j < cache.length(); j++) {
-                            JSONObject q = cache.optJSONObject(j);
-                            if (q == null) continue;
-                            if (q.optInt("question_id", 0) == qid) {
-                                q.put("synced", true);
-                                break;
+
+                        // synced=true ТОЛЬКО при "applied". Если сервер вернул
+                        // "skipped" — оставляем synced=false, попробуем снова.
+                        boolean applied = "applied".equals(status);
+
+                        if (applied) {
+                            for (int j = 0; j < cache.length(); j++) {
+                                JSONObject q = cache.optJSONObject(j);
+                                if (q == null) continue;
+                                if (q.optInt("question_id", 0) == qid) {
+                                    q.put("synced", true);
+                                    break;
+                                }
                             }
                         }
+                        Log.i(LOG_TAG, "sync result: token=" + token.substring(0, 8)
+                                + " status=" + status
+                                + " new_weight=" + r.optInt("new_weight", -1)
+                                + " applied=" + applied);
                     }
                     saveCache(ctx, cache);
                 }
@@ -498,6 +516,117 @@ public class QuestionStore {
                     pushAnswersNow(appCtx, fingerprint);
                 } catch (Exception e) {
                     Log.e(LOG_TAG, "pushAnswersInBackground: поток упал", e);
+                }
+            }
+        }).start();
+    }
+
+    // ==================================================================
+    // Подтягивание весов с сервера для уже лежащих в кэше вопросов
+    // ==================================================================
+
+    /**
+     * Перечитать веса для ВСЕХ вопросов, лежащих в локальном кэше.
+     * Вызывается при старте приложения (и, при желании, периодически).
+     *
+     * Зачем: вопросы попадают в кэш один раз — с теми весами, что были
+     * на сервере в тот момент. Если вес потом изменился (админ поправил
+     * в /admin/game/deviceweight/, другое устройство с тем же fingerprint
+     * ответило), текущий клиент об этом не узнает. Этот метод читает
+     * актуальные значения через GET /api/weights и записывает их в JSON.
+     *
+     * ВАЖНО: записи с synced=false НЕ трогаем — там ответы, ещё не
+     * улетевшие на сервер, и их weight_after должен остаться прежним,
+     * чтобы сервер применил именно его.
+     */
+    public static void refreshWeightsFromServer(Context ctx, String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return;
+        if (!Server.isNetworkAvailable(ctx)) return;
+
+        JSONArray cache = loadCache(ctx);
+        if (cache.length() == 0) return;
+
+        // Собираем id всех вопросов, у которых нет несинхронизированного
+        // ответа. Их веса безопасно перезаписать серверными.
+        StringBuilder ids = new StringBuilder();
+        int count = 0;
+        try {
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (!q.optBoolean("synced", false) && q.has("answered_at_ms")) {
+                    continue;   // есть несинхронизированный ответ — не трогаем
+                }
+                int qid = q.optInt("question_id", 0);
+                if (qid <= 0) continue;
+                if (count > 0) ids.append(",");
+                ids.append(qid);
+                count++;
+            }
+        } catch (Exception e) {
+            return;
+        }
+        if (count == 0) return;
+
+        JSONObject resp;
+        try {
+            resp = Server.get("/api/weights?fingerprint=" + fingerprint
+                    + "&question_ids=" + ids.toString());
+        } catch (Exception e) {
+            Log.e(LOG_TAG, "refreshWeightsFromServer: GET упал: " + e.getMessage());
+            return;
+        }
+
+        JSONObject weights = resp.optJSONObject("weights");
+        if (weights == null) return;
+
+        try {
+            JSONArray fresh = loadCache(ctx);
+            int updated = 0;
+            for (int i = 0; i < fresh.length(); i++) {
+                JSONObject q = fresh.optJSONObject(i);
+                if (q == null) continue;
+                if (!q.optBoolean("synced", false) && q.has("answered_at_ms")) {
+                    continue;
+                }
+                int qid = q.optInt("question_id", 0);
+                if (qid <= 0) continue;
+                String key = String.valueOf(qid);
+                if (!weights.has(key)) continue;
+                int serverW = weights.optInt(key, DEFAULT_WEIGHT);
+                int oldW = q.optInt("weight", DEFAULT_WEIGHT);
+                if (serverW == oldW) continue;
+
+                if (serverW <= 0) {
+                    q.put("weight", 0);
+                    q.put("minutes", 0);
+                    q.put("deleted", true);
+                } else {
+                    q.put("weight", serverW);
+                    q.put("minutes", serverW);
+                }
+                updated++;
+            }
+            if (updated > 0) {
+                saveCache(ctx, fresh);
+                Log.i(LOG_TAG, "refreshWeightsFromServer: обновлено весов=" + updated);
+            } else {
+                Log.i(LOG_TAG, "refreshWeightsFromServer: расхождений нет");
+            }
+        } catch (Exception e) {
+            Log.e(LOG_TAG, "refreshWeightsFromServer: разбор упал", e);
+        }
+    }
+
+    public static void refreshWeightsInBackground(final Context ctx, final String fingerprint) {
+        if (fingerprint == null || fingerprint.length() == 0) return;
+        final Context appCtx = ctx.getApplicationContext();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    refreshWeightsFromServer(appCtx, fingerprint);
+                } catch (Exception e) {
+                    Log.e(LOG_TAG, "refreshWeightsInBackground: поток упал", e);
                 }
             }
         }).start();

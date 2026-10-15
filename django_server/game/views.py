@@ -6,17 +6,13 @@
 ВРЕМЯ:
   Единственная точка правды по «текущему времени» на сервере — client_now()
   из logic.py. Все времена (updated_at у весов, shown_at, cutoff’ы) берутся
-  в зоне клиента (МСК, UTC+3) и сохраняются как naïve — без конвертаций
-  в админке и без сюрпризов при чтении.
+  в зоне клиента (МСК, UTC+3) и сохраняются как naïve.
 
 СИНХРОНИЗАЦИЯ ОТВЕТОВ:
   Клиент присылает пакет items в /api/questions/sync. На каждый ответ
-  клиент генерирует НОВЫЙ answer_token, поэтому:
-    * каждый ответ — отдельный QuestionShow;
-    * повторный ответ на тот же вопрос НЕ отбрасывается как «уже отвечено»,
-      и вес в DeviceWeight обновляется при каждом ответе;
-    * идемпотентность сохраняется: если клиент повторит отправку с тем же
-      токеном (сетевой ретрай), сервер узнает его и не создаст дубликат.
+  клиент генерирует НОВЫЙ answer_token. Дополнительно клиент присылает
+  weight_after — вес, который уже установлен у себя. Сервер применяет
+  weight_after напрямую, чтобы гарантированно совпасть с клиентом.
 """
 from __future__ import annotations
 
@@ -50,6 +46,7 @@ from .models import (
     CLIENT_TZ,
     DEFAULT_WEIGHT,
     MIN_WEIGHT,
+    MAX_WEIGHT_LOCAL,
     Device,
     DeviceWeight,
     Question,
@@ -83,7 +80,6 @@ def _get_device(fingerprint: str) -> Optional[Device]:
 
 
 def _get_or_create_device(fingerprint: str) -> Device:
-    """Найти устройство по отпечатку или создать его."""
     dev = Device.objects.filter(fingerprint=fingerprint).first()
     if dev is not None:
         return dev
@@ -100,13 +96,6 @@ def _get_or_create_device(fingerprint: str) -> Device:
 
 
 def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
-    """Время ответа, приведённое к зоне клиента (МСК) как naïve datetime.
-
-    Клиент передаёт answered_at_ms (unix-мс, абсолют). Здесь:
-      1. переводим unix-мс в UTC-aware datetime;
-      2. переводим в CLIENT_TZ;
-      3. снимаем tzinfo → naïve.
-    """
     ms = item.get("answered_at_ms")
     if ms is not None:
         try:
@@ -315,14 +304,10 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 # POST /api/questions/sync
 #
-# Принимает пакет офлайн-ответов. На каждый ответ клиент присылает НОВЫЙ
-# answer_token, поэтому каждый ответ — отдельный QuestionShow, а вес
-# в DeviceWeight обновляется при каждом ответе, а не только один раз.
-#
-# Идемпотентность:
-#   Если тот же answer_token приходит повторно (сетевой ретрай), сервер
-#   находит существующий show, видит answered_at is not None и возвращает
-#   статус "skipped" — без создания дубликата.
+# Идемпотентно по answer_token. Дополнительно принимает weight_after —
+# вес, который уже стоит у клиента. Если поле есть, сервер выставляет
+# его в DeviceWeight принудительно, чтобы гарантированно совпадать с
+# клиентом, даже если расчёт по (correct) дал бы другое значение.
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -346,17 +331,13 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             token = item.get("answer_token") or ""
             item_qid = item.get("question_id")
             answer_text = item.get("answer_text", "") or ""
+            weight_after = item.get("weight_after")
 
             answered_at = _parse_answered_at(item)
 
             show = _find_show(dev, token) if token else None
 
             if show is None:
-                # Показа с таким токеном нет — создаём новый. Токен
-                # уникален для каждого ответа, поэтому проверка «не отвечал
-                # ли уже недавно на этот вопрос» здесь НЕ делается:
-                # повторный ответ на тот же вопрос должен пройти и обновить
-                # вес в DeviceWeight.
                 if item_qid is None:
                     results.append({"answer_token": token, "status": "skipped"})
                     continue
@@ -368,7 +349,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                     dev, q_remote, token or new_question_token()
                 )
             elif show.answered_at is not None:
-                # Тот же токен уже применялся — идемпотентный ретрай.
                 results.append(
                     {"answer_token": show.answer_token or token, "status": "skipped"}
                 )
@@ -380,6 +360,18 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                 continue
 
             result = _apply_answer(dev, q, answer_text)
+
+            # Если клиент прислал weight_after — перезаписываем вес этим
+            # значением. Это гарантирует совпадение клиента и сервера,
+            # даже если правило +/-1 на сервере дало бы другой результат.
+            if weight_after is not None:
+                try:
+                    w = int(weight_after)
+                    w = max(MIN_WEIGHT, min(MAX_WEIGHT_LOCAL, w))
+                    set_device_weight(dev, q, w)
+                    result["new_weight"] = w
+                except (TypeError, ValueError):
+                    pass
 
             show.answered_at = answered_at
             show.save(update_fields=["answered_at"])
