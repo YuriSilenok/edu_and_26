@@ -7,60 +7,21 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/**
- * Офлайн-кэш вопросов (максимум 200), веса и очередь ответов на синхронизацию.
- *
- * ЕДИНСТВЕННЫЙ ИСТОЧНИК ПРАВДЫ — JSON-объект вопроса в массиве "questions_cache".
- * Вес:      "weight"          — текущий вес; 0 означает «вопрос знает назубок»
- * Удаление: "deleted"         — true после достижения weight=0; вопрос не
- *                               показывается, но хранится до синхронизации
- * Ответы:   "answer_token"    — UUID конкретного ответа; НОВЫЙ на каждый ответ
- *           "answered_at_ms"  — когда ученик ответил (unix-мс, UTC-абсолют)
- *           "answer_correct"  — верно/неверно
- *           "weight_after"    — вес после ответа
- *           "user_answer_text"— что ввёл ученик
- *           "synced"          — true, если запись уже успешно ушла на сервер
- *
- * ПРАВИЛО «1 ЧАС» работает по полю "shown_at_ms".
- *
- * ОТПРАВКА НА СЕРВЕР:
- *   Ответы копятся в JSON-объектах вопросов (synced=false) и отправляются
- *   батчем через pushAnswersNow() сразу после каждого ответа. Если сеть
- *   недоступна — записи остаются в кэше и уходят при следующем ответе или
- *   при старте приложения. Никаких отправок «по истечении таймера» нет.
- *
- *   На КАЖДЫЙ ответ генерируется новый answer_token. Это гарантирует, что
- *   повторный ответ на тот же вопрос будет воспринят сервером как отдельное
- *   событие (а не «уже отвечено»), и вес обновится.
- *
- * ВРЕМЯ ОТВЕТА:
- *   Клиент передаёт только answered_at_ms (unix-мс). Абсолютный момент,
- *   не зависящий от часового пояса устройства. Сервер сам приводит его
- *   к нужной зоне.
- *
- * СИНХРОНИЗАЦИЯ ВЕСОВ:
- *   Клиент — источник правды по весу. Вместе с каждым ответом отправляется
- *   weight_after — то, что клиент уже выставил у себя. Сервер применяет
- *   именно это значение, чтобы не разойтись с клиентом ни при каких
- *   обстоятельствах. Дополнительно refreshWeightsFromServer() подтягивает
- *   актуальные веса для вопросов, уже лежащих в кэше (например, если их
- *   кто-то поправил через админку).
- */
+
 public class QuestionStore {
 
     private static final String LOG_TAG = "QuestionStore";
 
     private static final String PREFS_OFFLINE = "offline_cache";
-
-    private static final String KEY_CACHE = "questions_cache";
+    private static final String KEY_CACHE = "questions_cache";          // файл хранилища
     private static final String KEY_LAST_LOADED_ID = "topup_last_id";
     private static final String KEY_NEXT_LOAD_ID = "topup_next_id";
-    private static final String KEY_FINGERPRINT = "fingerprint";
+    private static final String KEY_FINGERPRINT = "fingerprint";        // id ученика/устройства
 
-    private static final long HOUR_MS = 1L * 3600L * 1000L;
-    private static final int DEFAULT_WEIGHT = 5;
+    private static final long HOUR_MS = 1L * 3600L * 1000L;             // интервал, после которого вопрос снова можно показать
+    private static final int DEFAULT_WEIGHT = 5;                        // стандартный вес вопроса
     private static final int MIN_WEIGHT = 0;
-    private static final int MAX_WEIGHT = 1000;
+    private static final int MAX_WEIGHT = 1000;                         // потолок веса         
 
     private static final int MAX_CACHE_SIZE = 200;
     private static final int QUESTIONS_PER_REQUEST = 10;
@@ -70,6 +31,7 @@ public class QuestionStore {
     private static final Object sCacheLock = new Object();
     private static final Object sSyncLock = new Object();
 
+    // Доступ к SharedPreferences офлайн-хранилищу.
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
     }
@@ -78,6 +40,7 @@ public class QuestionStore {
     // Кэш
     // ==================================================================
 
+    // Возвращает кэш вопросов (из памяти или с диска).
     public static JSONArray loadCache(Context ctx) {
         JSONArray c = sMemoryCache;
         if (c != null) return c;
@@ -88,6 +51,7 @@ public class QuestionStore {
         }
     }
 
+    // Читает кэш вопросов из SharedPreferences в JSONArray.
     private static JSONArray buildCache(Context ctx) {
         try {
             String s = prefs(ctx).getString(KEY_CACHE, "");
@@ -96,6 +60,7 @@ public class QuestionStore {
         return new JSONArray();
     }
 
+    // Сохраняет кэш вопросов в SharedPreferences.
     private static void saveCache(Context ctx, JSONArray arr) {
         try {
             prefs(ctx).edit().putString(KEY_CACHE, arr.toString()).apply();
@@ -103,20 +68,24 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
+    // Сбрасывает in-memory копию кэша.
     private static void invalidateMemoryCache() {
         synchronized (sCacheLock) { sMemoryCache = null; }
     }
 
+    // Есть ли в кэше хотя бы один вопрос.
     public static boolean hasQuestions(Context ctx) {
         try { return loadCache(ctx).length() > 0; }
         catch (Exception e) { return false; }
     }
 
+    // Количество вопросов в кэше.
     public static int getCachedCount(Context ctx) {
         try { return loadCache(ctx).length(); }
         catch (Exception e) { return 0; }
     }
 
+    // Максимальный question_id среди вопросов в кэше.
     private static long getMaxIdInCache(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -133,27 +102,30 @@ public class QuestionStore {
         }
     }
 
+    // Следующий id, с которого следует догружать вопросы.
     public static long getNextLoadId(Context ctx) {
-        SharedPreferences sp = prefs(ctx);
-        long saved = sp.getLong(KEY_NEXT_LOAD_ID, 0L);
+        SharedPreferences sp = prefs(ctx);                              // Получаем SharedPreferences хранилища
+        long saved = sp.getLong(KEY_NEXT_LOAD_ID, 0L);                  // Читаем сохранённый следующий id (по умолчанию 0)
 
-        if (!sp.contains(KEY_NEXT_LOAD_ID) && sp.contains(KEY_LAST_LOADED_ID)) {
-            long last = sp.getLong(KEY_LAST_LOADED_ID, 0L);
-            saved = last + 1;
-            sp.edit().putLong(KEY_NEXT_LOAD_ID, saved).apply();
+        if (!sp.contains(KEY_NEXT_LOAD_ID) && sp.contains(KEY_LAST_LOADED_ID)) { // Если NEXT не сохранён, а LAST — сохранён
+            long last = sp.getLong(KEY_LAST_LOADED_ID, 0L);            // Читаем последний загруженный id
+            saved = last + 1;                                           // Следующий id идёт сразу за последним
+            sp.edit().putLong(KEY_NEXT_LOAD_ID, saved).apply();        // Сохраняем его как NEXT
         }
 
-        long maxInCache = getMaxIdInCache(ctx);
-        long fromCache = maxInCache > 0 ? maxInCache + 1 : 0;
+        long maxInCache = getMaxIdInCache(ctx);                         // Максимальный question_id в кэше
+        long fromCache = maxInCache > 0 ? maxInCache + 1 : 0;           // Если кэш не пуст — следующий id после максимума
 
-        return Math.max(saved, fromCache);
+        return Math.max(saved, fromCache);                              // Берём больший из сохранённого и из кэша
     }
 
+    // Сохраняет следующий id для догрузки.
     private static void setNextLoadId(Context ctx, long id) {
         try { prefs(ctx).edit().putLong(KEY_NEXT_LOAD_ID, id).apply(); }
         catch (Exception e) { }
     }
 
+    // Добавляет вопрос в кэш, если его там ещё нет и кэш не заполнен.
     private static boolean appendToCache(Context ctx, JSONObject q) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -177,6 +149,7 @@ public class QuestionStore {
     // Вес
     // ==================================================================
 
+    // Текущий вес вопроса (по умолчанию DEFAULT_WEIGHT).
     public static int getQuestionWeight(Context ctx, int questionId) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -192,6 +165,7 @@ public class QuestionStore {
         return DEFAULT_WEIGHT;
     }
 
+    // Удаляет вопрос из кэша.
     private static void removeFromCache(Context ctx, int questionId) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -205,6 +179,7 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
+    // Обновляет вес вопроса; при 0 помечает вопрос удалённым.
     public static int updateQuestionWeight(Context ctx, int questionId, int newWeight) {
         try {
             int w = Math.min(MAX_WEIGHT, newWeight);
@@ -231,6 +206,7 @@ public class QuestionStore {
         }
     }
 
+    // Применяет ответ: верный уменьшает вес на 1, неверный увеличивает.
     public static int applyAnswer(Context ctx, int questionId, boolean correct) {
         int old = getQuestionWeight(ctx, questionId);
         int next;
@@ -270,6 +246,7 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
+    // Минуты награды за вопрос, вычисляемые из его веса.
     public static int rewardMinutes(Context ctx, JSONObject q) {
         if (q == null) return 0;
         if (q.has("weight")) {
@@ -280,6 +257,7 @@ public class QuestionStore {
         return DEFAULT_WEIGHT;
     }
 
+    // То же, но без Context — вопрос уже передан.
     public static int rewardMinutes(JSONObject q) {
         if (q == null) return 0;
         if (q.has("weight")) {
@@ -294,6 +272,7 @@ public class QuestionStore {
     // Догрузка кэша
     // ==================================================================
 
+    // Догружает кэш новыми вопросами с сервера порциями.
     public static void topUpQuestionCache(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
         if (!Server.isNetworkAvailable(ctx)) return;
@@ -350,11 +329,13 @@ public class QuestionStore {
         }
     }
 
+    // Обычное обновление кэша вопросов.
     public static boolean refreshQuestionCache(Context ctx, String fingerprint) {
         topUpQuestionCache(ctx, fingerprint);
         return true;
     }
 
+    // Немедленное обновление кэша вопросов.
     public static boolean refreshQuestionCacheNow(Context ctx, String fingerprint) {
         topUpQuestionCache(ctx, fingerprint);
         return true;
@@ -364,6 +345,7 @@ public class QuestionStore {
     // Синхронизация ответов
     // ==================================================================
 
+    // Отправляет накопленные ответы ученика на сервер.
     public static boolean pushAnswersNow(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) {
             Log.w(LOG_TAG, "pushAnswersNow: пустой fingerprint — пропускаем");
@@ -482,6 +464,7 @@ public class QuestionStore {
         }
     }
 
+    // Удаляет из кэша вопросы, уже синхронизированные и помеченные удалёнными.
     public static void cleanupSyncedDeleted(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -502,6 +485,7 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
+    // Отправляет ответы в фоновом потоке, не блокируя UI.
     public static void pushAnswersInBackground(final Context ctx, final String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) {
             Log.w(LOG_TAG, "pushAnswersInBackground: пустой fingerprint — пропускаем");
@@ -618,6 +602,7 @@ public class QuestionStore {
         }
     }
 
+    // Подтягивает веса с сервера в фоновом потоке.
     public static void refreshWeightsInBackground(final Context ctx, final String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
         final Context appCtx = ctx.getApplicationContext();
@@ -636,11 +621,13 @@ public class QuestionStore {
     // Отпечаток
     // ==================================================================
 
+    // Возвращает сохранённый fingerprint ученика/устройства.
     public static String getFingerprint(Context ctx) {
         try { return prefs(ctx).getString(KEY_FINGERPRINT, ""); }
         catch (Exception e) { return ""; }
     }
 
+    // Сохраняет fingerprint ученика/устройства.
     public static void setFingerprint(Context ctx, String fp) {
         try { prefs(ctx).edit().putString(KEY_FINGERPRINT, fp == null ? "" : fp).commit(); }
         catch (Exception e) { }
@@ -650,6 +637,7 @@ public class QuestionStore {
     // Выбор вопроса
     // ==================================================================
 
+    // Выбирает следующий вопрос: доступный, с максимальным весом.
     public static JSONObject pickNext(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -706,6 +694,7 @@ public class QuestionStore {
         }
     }
 
+    // Когда станет доступен первый вопрос (0 — уже есть доступный).
     public static long earliestAvailableMs(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -733,6 +722,7 @@ public class QuestionStore {
     // ISO-дата -> миллисекунды
     // ==================================================================
 
+    // Переводит ISO-дату в миллисекунды (0 при ошибке).
     public static long toMillis(String iso) {
         if (iso == null) return 0;
         try {
