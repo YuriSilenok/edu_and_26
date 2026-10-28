@@ -25,15 +25,13 @@ import android.os.PowerManager;
  *    сервис продолжает работать и блокирует телефон, когда время вышло.
  *
  * «Окно тишины» (MainActivity.quietUntil) — общий статический флаг, который
- * ставится, когда пользователь нажал на оверлее «Решать задачи» или
- * «Родительский режим». Пока это окно активно, checkOnce() не показывает
- * оверлей, чтобы он не возвращался поверх запускающейся Activity.
+ * ставится, когда пользователь нажал на оверлее «Решать задачи».
  *
- * Синхронизация весов с сервером здесь БОЛЬШЕ НЕ ВЫПОЛНЯЕТСЯ: отправка
- * происходит сразу после каждого ответа ученика (см. MainActivity.answerOffline
- * → QuestionStore.pushAnswersInBackground). Единственное, что делает сервис
- * в части сети, — при появлении соединения повторяет отправку накопленных
- * несинхронизированных ответов.
+ * СИНХРОНИЗАЦИЯ:
+ *   Ответы отправляются сразу после ответа ученика (MainActivity.answerOffline
+ *   → QuestionStore.pushAnswerInBackground). Если отправить не удалось, item
+ *   попадает в очередь отложенных запросов. При появлении сети сервис делает
+ *   одну попытку вытолкнуть очередь (QuestionStore.flushPending).
  */
 public class MonitorService extends Service {
 
@@ -97,8 +95,6 @@ public class MonitorService extends Service {
             @Override
             public void onBlockerOpenApp() {
                 try {
-                    // «Окно тишины» — чтобы оверлей не вернулся, пока
-                    // MainActivity открывается и запускает квиз.
                     MainActivity.quietUntil = System.currentTimeMillis() + 5000;
                     Intent open = new Intent(MonitorService.this, MainActivity.class);
                     open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -130,7 +126,6 @@ public class MonitorService extends Service {
             }
         };
 
-        // Тик виджета: раз в секунду, пока экран включён.
         widgetTickTask = new Runnable() {
             @Override
             public void run() {
@@ -175,12 +170,20 @@ public class MonitorService extends Service {
                         resumeWidgetTick();
                     } else if (ConnectivityManager.CONNECTIVITY_ACTION.equals(action)) {
                         // Сеть появилась — есть шанс, что накопились
-                        // несинхронизированные ответы. Пробуем отправить ещё раз
-                        // в фоне (не блокирует сервис).
+                        // отложенные ответы. Пробуем вытолкнуть очередь
+                        // в фоне, не блокируя сервис.
                         try {
-                            String fp = QuestionStore.getFingerprint(MonitorService.this);
+                            final String fp = QuestionStore.getFingerprint(
+                                    MonitorService.this);
                             if (fp != null && fp.length() > 0) {
-                                QuestionStore.pushAnswersInBackground(MonitorService.this, fp);
+                                new Thread(new Runnable() {
+                                    public void run() {
+                                        try {
+                                            QuestionStore.flushPending(
+                                                    getApplicationContext(), fp);
+                                        } catch (Exception ignored) { }
+                                    }
+                                }).start();
                             }
                         } catch (Exception ignored) { }
                     }
@@ -226,7 +229,6 @@ public class MonitorService extends Service {
         }
     }
 
-    /** Возобновить секундный тик виджета, если экран включён. */
     private void resumeWidgetTick() {
         if (handler == null || widgetTickTask == null) return;
         try {
@@ -293,23 +295,16 @@ public class MonitorService extends Service {
     /** Одна проверка состояния доступа. */
     private void checkOnce() {
         try {
-            // «Окно тишины»: пользователь только что нажал на оверлее
-            // «Решать задачи» — не показываем оверлей, пока MainActivity
-            // открывается.
             if (System.currentTimeMillis() < MainActivity.quietUntil) {
                 try { overlay.hide(); } catch (Exception e) { }
                 return;
             }
 
-            // MainActivity открыта и сама управляет показом оверлея.
             if (MainActivity.isActivityVisible) {
                 try { overlay.hide(); } catch (Exception e) { }
                 return;
             }
 
-            // Принудительно перерисовываем виджет: гарантирует, что «00:00»
-            // появится сразу после истечения таймера, даже если секундный
-            // тик в этот момент спал (экран был выключен).
             try { CountdownWidgetProvider.updateAll(this); } catch (Exception e) { }
 
             long until = AccessState.getUnlockUntil(this);
