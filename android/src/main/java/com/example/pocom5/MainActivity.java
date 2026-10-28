@@ -583,6 +583,8 @@ public class MainActivity extends Activity {
         if (ParentGuard.isDeviceOwner(this)) {
             status.append("• Блокировка удаления: включена\n");
         }
+        status.append("• Отложенных синхронизаций: ")
+              .append(QuestionStore.getPendingCount(this)).append("\n");
         TextView st = makeText(status.toString(), 16, COLOR_SUB, false);
         root.addView(st);
         root.addView(makeSpace(24));
@@ -657,14 +659,17 @@ public class MainActivity extends Activity {
 
         JSONArray cache = QuestionStore.loadCache(this);
         int size = cache == null ? 0 : cache.length();
+        int totalWeight = QuestionStore.getTotalWeight(this);
+        int pending = QuestionStore.getPendingCount(this);
 
         TextView title = makeText("Кэш вопросов (" + size + ")", 22, COLOR_ACCENT, true);
         root.addView(title);
         root.addView(makeSpace(8));
 
         StringBuilder header = new StringBuilder();
-        header.append("nextLoadId=").append(QuestionStore.getNextLoadId(this))
-              .append("  maxCache=").append(200)
+        header.append("totalWeight=").append(totalWeight)
+              .append("  minTotalWeight=200")
+              .append("  pending=").append(pending)
               .append("\n\n");
         TextView tvHead = makeText(header.toString(), 12, COLOR_SUB, false);
         tvHead.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -672,6 +677,18 @@ public class MainActivity extends Activity {
 
         java.text.SimpleDateFormat fmt =
                 new java.text.SimpleDateFormat("HH:mm:ss dd.MM", java.util.Locale.getDefault());
+
+        java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
+        try {
+            String s = getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE)
+                    .getString("shown_question_ids", "{}");
+            JSONObject o = new JSONObject(s);
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                shown.put(k, o.optLong(k, 0));
+            }
+        } catch (Exception ignored) { }
 
         java.util.List<JSONObject> rows = new java.util.ArrayList<JSONObject>();
         if (cache != null) {
@@ -684,9 +701,6 @@ public class MainActivity extends Activity {
         java.util.Collections.sort(rows, new java.util.Comparator<JSONObject>() {
             @Override
             public int compare(JSONObject a, JSONObject b) {
-                boolean da = a.optBoolean("deleted", false);
-                boolean db = b.optBoolean("deleted", false);
-                if (da != db) return da ? 1 : -1;
                 int wa = a.optInt("weight", 0);
                 int wb = b.optInt("weight", 0);
                 if (wa != wb) return Integer.compare(wb, wa);
@@ -710,7 +724,7 @@ public class MainActivity extends Activity {
             String wStr  = String.valueOf(q.optInt("weight", 0));
 
             String sStr;
-            if (!q.has("answered_at_ms")) {
+            if (!q.has("answer_token")) {
                 sStr = "·";
             } else if (q.optBoolean("synced", false)) {
                 sStr = "+";
@@ -718,15 +732,14 @@ public class MainActivity extends Activity {
                 sStr = "-";
             }
 
-            long shownAt = q.optLong("shown_at_ms", 0);
+            long shownAt = shown.containsKey(idStr)
+                    ? shown.get(idStr)
+                    : q.optLong("shown_at_ms", 0);
             String shownStr = shownAt > 0
                     ? fmt.format(new java.util.Date(shownAt))
                     : "—";
 
             String text = q.optString("text", "");
-            if (q.optBoolean("deleted", false)) {
-                text = text + "  [удалён]";
-            }
 
             body.append(String.format(ROW_FMT, idStr, wStr, sStr, shownStr, text));
         }
@@ -752,11 +765,11 @@ public class MainActivity extends Activity {
     /**
      * Стартовый флоу.
      *
-     * Если fingerprint уже есть — синхронизируемся в фоне:
-     *   - topUpQuestionCache — догружаем новые вопросы;
-     *   - pushAnswersNow — отправляем накопленные несинхронизированные ответы;
-     *   - refreshWeightsInBackground — подтягиваем актуальные веса для уже
-     *     лежащих в кэше вопросов (устраняет рассинхрон с сервером).
+     * Если fingerprint уже есть — синхронизируемся в фоне одним вызовом
+     * QuestionStore.startupSync:
+     *   1. Собрать несинхронизированные ответы из кэша в очередь.
+     *   2. Отправить всё, что накопилось в очереди (включая прошлые запуски).
+     *   3. Если сумма весов в кэше < 200 — перезапросить список.
      */
     private void initFromServer() {
         boolean hasFingerprint = fingerprint != null && fingerprint.length() > 0;
@@ -767,10 +780,7 @@ public class MainActivity extends Activity {
                 new Thread(new Runnable() {
                     public void run() {
                         try {
-                            QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
-                            QuestionStore.pushAnswersNow(MainActivity.this, fingerprint);
-                            QuestionStore.refreshWeightsFromServer(
-                                    MainActivity.this, fingerprint);
+                            QuestionStore.startupSync(MainActivity.this, fingerprint);
                         } catch (Exception ignored) { }
                     }
                 }).start();
@@ -857,9 +867,7 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    QuestionStore.topUpQuestionCache(MainActivity.this, fingerprint);
-                    QuestionStore.pushAnswersNow(MainActivity.this, fingerprint);
-                    QuestionStore.refreshWeightsFromServer(MainActivity.this, fingerprint);
+                    QuestionStore.startupSync(MainActivity.this, fingerprint);
                 } catch (Exception ignored) { }
             }
         }).start();
@@ -919,29 +927,34 @@ public class MainActivity extends Activity {
         startQuestions(bonus, false);
     }
 
+    /**
+     * Запуск квиза. Перед показом первого вопроса проверяем, что локальная
+     * сумма весов >= 200. Если меньше — перезапрашиваем список с сервера.
+     */
     private void startQuestions(final boolean bonus, final boolean retried) {
-        JSONObject offline = pickOfflineQuestion();
-        if (offline != null) {
-            JSONObject wrapped = new JSONObject();
-            try { wrapped.put("question", offline); } catch (Exception e) { }
-            beginQuiz(wrapped, bonus);
-            return;
-        }
-
-        if (!retried
+        if (QuestionStore.getTotalWeight(this) < 200
+                && !retried
                 && fingerprint != null && fingerprint.length() > 0
                 && Server.isNetworkAvailable(this)) {
-            showLoading("Проверяем новые вопросы…");
+            showLoading("Загружаем вопросы…");
             new Thread(new Runnable() {
                 public void run() {
                     try {
-                        QuestionStore.refreshQuestionCacheNow(MainActivity.this, fingerprint);
+                        QuestionStore.fetchQuestionList(MainActivity.this, fingerprint);
                     } catch (Exception ignored) { }
                     runOnUiThread(new Runnable() {
                         public void run() { startQuestions(bonus, true); }
                     });
                 }
             }).start();
+            return;
+        }
+
+        JSONObject offline = pickOfflineQuestion();
+        if (offline != null) {
+            JSONObject wrapped = new JSONObject();
+            try { wrapped.put("question", offline); } catch (Exception e) { }
+            beginQuiz(wrapped, bonus);
             return;
         }
 
@@ -1496,6 +1509,17 @@ public class MainActivity extends Activity {
 
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
 
+    /**
+     * Обработать ответ локально:
+     *   - проверить верность по correct_answer из кэша;
+     *   - записать в JSON вопроса токен, время, верно/неверно, текст ответа;
+     *   - отправить на сервер (или положить в очередь отложенных запросов);
+     *   - если сумма весов в кэше стала меньше 200 — перезапросить список.
+     *
+     * Вес локально НЕ пересчитываем — его обновит сервер, а новый список
+     * вопросов (с актуальными весами) клиент получит запросом
+     * /api/questions/list.
+     */
     private JSONObject answerOffline(JSONObject question, String text, int seconds) {
         try {
             JSONArray cache = loadQuestionCache();
@@ -1512,17 +1536,17 @@ public class MainActivity extends Activity {
 
             int minutes = questionRewardMinutes(found);
 
-            int newWeight = QuestionStore.applyAnswer(MainActivity.this, qid, correct);
-            QuestionStore.setAnswerFields(MainActivity.this, qid, correct, newWeight, text);
+            // Записываем поля ответа (без изменения веса).
+            QuestionStore.setAnswerFields(MainActivity.this, qid, correct, text);
 
-            Log.i(LOG_TAG, "answerOffline: ответ зафиксирован (qid=" + qid
-                    + ", correct=" + correct + ", weight=" + newWeight
-                    + ") — запускаем синхронизацию");
-            QuestionStore.pushAnswersInBackground(MainActivity.this, fingerprint);
+            // Отправляем сразу в фоне. При неудаче — попадёт в очередь.
+            QuestionStore.pushAnswerInBackground(
+                    MainActivity.this, fingerprint, qid);
 
             if (correct) {
                 long now = System.currentTimeMillis();
-                long base = Math.max(unlockUntil, Math.max(LocalUnlock.get(MainActivity.this), now));
+                long base = Math.max(unlockUntil,
+                        Math.max(LocalUnlock.get(MainActivity.this), now));
                 long extended = base + minutes * 60L * 1000L;
                 LocalUnlock.set(MainActivity.this, extended);
                 AccessState.setUnlockUntil(MainActivity.this, extended);
@@ -1538,9 +1562,14 @@ public class MainActivity extends Activity {
             result.put("correct_answer", correctAnswer);
             JSONObject ar = new JSONObject();
             ar.put("added_minutes", correct ? minutes : 0);
-            ar.put("new_weight", newWeight);
             result.put("answer_result", ar);
-            result.put("next_question", pickOfflineQuestion());
+
+            // Следующий вопрос выбираем из обновлённого кэша через
+            // QuestionStore.pickNext — он применит правило 1 час и roulette.
+            // Но сразу после setAnswerFields вес в кэше ещё старый, поэтому
+            // следующий вопрос выберем в handleAnswer через pickOfflineQuestion
+            // уже после обновления synced. Здесь next_question не заполняем,
+            // чтобы не выбирать по устаревшему весу.
             return result;
         } catch (Exception e) {
             Log.e(LOG_TAG, "answerOffline: упал", e);

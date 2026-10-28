@@ -11,7 +11,12 @@
 ВЕСА:
   Диапазон — [0, 1000]. 0 допустим и означает «ученик знает назубок».
   Клиент присылает готовое значение weight_after, сервер сохраняет его
-  как есть. Никаких «+1/−1» и «подкруток до 1» на стороне сервера нет.
+  как есть.
+
+СПИСОК ВОПРОСОВ ДЛЯ КЛИЕНТА:
+  GET /api/questions/list?fingerprint=...&min_total_weight=200
+  Отдаёт вопросы по возрастанию id, пропуская те, у которых вес 0,
+  пока сумма весов не наберёт не менее min_total_weight.
 """
 from __future__ import annotations
 
@@ -97,13 +102,6 @@ def _get_or_create_device(fingerprint: str) -> Device:
 
 
 def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
-    """Время ответа, приведённое к зоне клиента (МСК) как naïve datetime.
-
-    Клиент передаёт answered_at_ms (unix-мс, абсолют). Здесь:
-      1. переводим unix-мс в UTC-aware datetime;
-      2. переводим в CLIENT_TZ;
-      3. снимаем tzinfo → naïve.
-    """
     ms = item.get("answered_at_ms")
     if ms is not None:
         try:
@@ -147,8 +145,6 @@ def _apply_answer(device: Device, q: Question, answer_text: str) -> Dict[str, An
     """Пересчёт веса по правилу +1/−1.
 
     Используется как fallback, если клиент не прислал weight_after.
-    Для клиентов, которые прислали weight_after, вызывающая вьюха
-    перезапишет результат.
     """
     correct = normalize_math_answer(answer_text) == normalize_math_answer(q.correct_answer)
     cur = device_weight(device, q)
@@ -199,6 +195,86 @@ def api_register(request: HttpRequest) -> JsonResponse:
             "topic_id": dev.topic_id,
             "topic_name": dev.topic.name if dev.topic else None,
             "subject_name": dev.subject.name if dev.subject else None,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/questions/list
+#
+# Один запрос — весь рабочий список вопросов для клиента.
+#
+# Отдаём вопросы текущего предмета устройства по возрастанию id.
+# Пропускаем вопросы, у которых вес 0 (ученик знает назубок).
+# Набираем, пока сумма весов не достигнет min_total_weight (по умолчанию 200).
+#
+# Формат ответа:
+#   {
+#     "questions": [
+#       { "question_id": 1, "text": "...", "correct_answer": "...", "weight": 5 },
+#       ...
+#     ],
+#     "total_weight": 215,
+#     "min_total_weight": 200,
+#     "subject_id": 1,
+#     "topic_id": 2,
+#   }
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET"])
+def api_questions_list(request: HttpRequest) -> JsonResponse:
+    fingerprint = request.GET.get("fingerprint")
+    if not fingerprint:
+        return _err(422, "field required: fingerprint")
+
+    dev = _get_or_create_device(fingerprint)
+
+    try:
+        min_total = int(request.GET.get("min_total_weight", "200"))
+    except (TypeError, ValueError):
+        min_total = 200
+    if min_total <= 0:
+        min_total = 200
+
+    if dev.subject_id:
+        base_qs = Question.objects.filter(
+            enabled=True, topic__subject_id=dev.subject_id
+        )
+    else:
+        base_qs = Question.objects.none()
+
+    # Веса этого устройства по всем вопросам предмета.
+    weight_map = {
+        r.question_id: max(int(r.weight), WEIGHT_MIN)
+        for r in DeviceWeight.objects.filter(device_id=dev.id)
+    }
+
+    questions = list(base_qs.order_by("id"))
+    payload = []
+    total_weight = 0
+
+    for q in questions:
+        w = weight_map.get(q.id, WEIGHT_DEFAULT)
+        if w <= 0:
+            continue
+        payload.append(
+            {
+                "question_id": q.id,
+                "text": q.text,
+                "correct_answer": q.correct_answer,
+                "weight": w,
+            }
+        )
+        total_weight += w
+        if total_weight >= min_total:
+            break
+
+    return JsonResponse(
+        {
+            "questions": payload,
+            "total_weight": total_weight,
+            "min_total_weight": min_total,
+            "subject_id": dev.subject_id,
+            "topic_id": dev.topic_id,
         }
     )
 
@@ -317,10 +393,6 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # POST /api/questions/sync
-#
-# Принимает пакет офлайн-ответов. Клиент присылает готовое значение
-# weight_after — сервер сохраняет его без пересчёта. Диапазон [0, 1000],
-# 0 допустим и означает «ученик знает назубок».
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -372,11 +444,8 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                 results.append({"answer_token": token, "status": "skipped"})
                 continue
 
-            # Fallback: +1/−1. Если клиент прислал weight_after — ниже
-            # перезапишем.
             result = _apply_answer(dev, q, answer_text)
 
-            # Клиент — источник правды по весу. Диапазон [0, 1000], 0 допустим.
             if weight_after is not None:
                 try:
                     w = int(weight_after)
@@ -611,7 +680,6 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
     if not pairs:
         return JsonResponse({"updated": 0})
 
-    # Диапазон [0, 1000]. 0 допустим.
     pairs = [(qid, min(max(int(w), WEIGHT_MIN), WEIGHT_MAX)) for qid, w in pairs]
 
     existing = {
