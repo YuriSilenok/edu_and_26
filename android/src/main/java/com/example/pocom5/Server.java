@@ -3,6 +3,7 @@ package com.example.pocom5;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
+import android.os.Build;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -13,30 +14,74 @@ import java.net.URL;
 import org.json.JSONObject;
 
 /**
- * Очень простой HTTP-клиент на чистом Android API (без внешних библиотек).
- * Используется для связи с FastAPI-сервером тренажёра.
+ * Очень простой HTTP-клиент на чистом Android API.
  *
- * Адрес сервера по умолчанию — http://силенок.рф:4499 (публичный сервер).
- * В коде используется punycode-запись домена (xn--e1afhclgq.xn--p1ai), чтобы
- * HttpURLConnection корректно работал без преобразования юникод-домена.
- * Поменяйте на свой адрес при необходимости.
+ * АДРЕС СЕРВЕРА:
+ *   BASE_URL вычисляется в static-блоке:
+ *     - на эмуляторе MEmu (и вообще любом Android-x86 в эмуляторе,
+ *       где производитель содержит "Microvirt") — http://localhost:4499.
+ *       Это нужно, когда сервер запущен на самом эмуляторе или проброшен
+ *       через adb reverse / MEmu port mapping.
+ *     - во всех остальных случаях — боевой адрес.
+ *
+ *   Проверка идёт по Build.MANUFACTURER / Build.BRAND / Build.MODEL.
  */
 public class Server {
 
-    /** Адрес сервера. Можно менять здесь. */
-    public static String BASE_URL = "http://xn--e1afhclgq.xn--p1ai:4499";
+    /** Адрес сервера. Вычисляется в static-блоке ниже. */
+    public static String BASE_URL;
 
-    // Максимум попыток сетевого запроса (первая попытка + ретраи).
-    // Требование FR-NET-03: не более 2 повторных попыток с задержкой 1с, 2с.
-    private static final int MAX_ATTEMPTS = 3;
-    // Задержки между повторами: 1 сек, затем 2 сек (экспоненциально).
-    private static final long[] RETRY_DELAY_MS = new long[]{1000L, 2000L};
+    /** Боевой адрес. */
+    private static final String PROD_URL = "http://xn--e1afhclgq.xn--p1ai:4499";
+
+    /** Адрес для MEmu и локальной отладки. */
+    private static final String LOCAL_URL = "http://localhost:4499";
+
+    static {
+        BASE_URL = isRunningOnMEmu() ? LOCAL_URL : PROD_URL;
+        android.util.Log.i("Server", "BASE_URL = " + BASE_URL
+                + " (mEmu=" + isRunningOnMEmu() + ")");
+    }
 
     /**
-     * Есть ли активная сеть. Перед любым HTTP-запросом нужно позвать этот
-     * метод: если сети нет — сразу переходим к офлайн-фолбэку, не дожидаясь
-     * таймаута в 5 секунд (FR-NET-07).
+     * Определить, запущено ли приложение на эмуляторе MEmu.
+     *
+     * MEmu использует Android-x86 с характерными значениями:
+     *   Build.MANUFACTURER = "Microvirt"
+     *   Build.BRAND        = "MEmu"   (в некоторых версиях)
+     *   Build.MODEL        = "MEmu"   (в некоторых версиях)
+     *   Build.HARDWARE     = "memu"   (в некоторых версиях)
+     *
+     * Проверяем все четыре поля по подстроке в нижнем регистре.
      */
+    public static boolean isRunningOnMEmu() {
+        try {
+            String manufacturer = safeLower(Build.MANUFACTURER);
+            String brand = safeLower(Build.BRAND);
+            String model = safeLower(Build.MODEL);
+            String hardware = safeLower(Build.HARDWARE);
+            String fingerprint = safeLower(Build.FINGERPRINT);
+
+            if (manufacturer.contains("microvirt")) return true;
+            if (manufacturer.contains("memu")) return true;
+            if (brand.contains("memu")) return true;
+            if (model.contains("memu")) return true;
+            if (hardware.contains("memu")) return true;
+            if (fingerprint.contains("memu")) return true;
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String safeLower(String s) {
+        return s == null ? "" : s.toLowerCase();
+    }
+
+    // Максимум попыток сетевого запроса (первая попытка + ретраи).
+    private static final int MAX_ATTEMPTS = 3;
+    private static final long[] RETRY_DELAY_MS = new long[]{1000L, 2000L};
+
     public static boolean isNetworkAvailable(Context ctx) {
         try {
             ConnectivityManager cm = (ConnectivityManager)
@@ -45,17 +90,14 @@ public class Server {
             NetworkInfo ni = cm.getActiveNetworkInfo();
             return ni != null && ni.isConnected();
         } catch (Exception e) {
-            // Любая ошибка — лучше считать, что сети нет, чем ждать таймаут.
             return false;
         }
     }
 
-    /** POST-запрос с JSON-телом. Возвращает JSONObject ответа (или null). */
     public static JSONObject post(String path, JSONObject body) throws Exception {
         Exception last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             if (attempt > 0) {
-                // Экспоненциальная пауза между повторами: 1с, 2с (FR-NET-03).
                 long delay = RETRY_DELAY_MS[Math.min(attempt - 1, RETRY_DELAY_MS.length - 1)];
                 try { Thread.sleep(delay); } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
@@ -66,7 +108,6 @@ public class Server {
                 return postOnce(path, body);
             } catch (Exception e) {
                 last = e;
-                // Повторяем только сетевые ошибки; 4xx/5xx повторять бессмысленно.
                 if (e instanceof ServerHttpError) throw e;
             }
         }
@@ -74,7 +115,6 @@ public class Server {
         throw new Exception("Сервер недоступен");
     }
 
-    /** GET-запрос. Возвращает JSONObject ответа. */
     public static JSONObject get(String path) throws Exception {
         Exception last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -96,7 +136,6 @@ public class Server {
         throw new Exception("Сервер недоступен");
     }
 
-    /** Исключение для HTTP-ошибок 4xx/5xx — не ретраим. */
     private static class ServerHttpError extends Exception {
         ServerHttpError(String message) { super(message); }
     }

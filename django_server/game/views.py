@@ -1,22 +1,15 @@
 """HTTP-вьюхи, повторяющие контракт FastAPI-версии.
 
-Клиент-Android ожидает те же URL, тела запросов и структуры ответов.
-Все вьюхи помечены @csrf_exempt — CSRF-защита тут не нужна (нет сессий).
-
 ВРЕМЯ:
-  Единственная точка правды по «текущему времени» на сервере — client_now()
-  из constants.py. Все времена берутся в зоне клиента (МСК, UTC+3) и
-  сохраняются как naïve.
+  Единственная точка правды по «текущему времени» на сервере — client_now().
 
 ВЕСА:
-  Диапазон — [0, 1000]. 0 допустим и означает «ученик знает назубок».
-  Клиент присылает готовое значение weight_after, сервер сохраняет его
-  как есть.
+  Диапазон — [0, 1000]. 0 допустим.
 
-СПИСОК ВОПРОСОВ ДЛЯ КЛИЕНТА:
-  GET /api/questions/list?fingerprint=...&min_total_weight=200
-  Отдаёт вопросы по возрастанию id, пропуская те, у которых вес 0,
-  пока сумма весов не наберёт не менее min_total_weight.
+ИНТЕРАКТИВНЫЕ ВОПРОСЫ:
+  Если у Question заполнен html_content — он отдаётся клиенту в поле
+  html_content. Клиент в этом случае показывает вопрос через WebView,
+  а не через TextView. Ответ ждём в том же виде, что в correct_answer.
 """
 from __future__ import annotations
 
@@ -60,9 +53,7 @@ from .models import (
     Topic,
 )
 
-# ---------------------------------------------------------------------------
-# Хелперы
-# ---------------------------------------------------------------------------
+
 def _json(request: HttpRequest) -> Dict[str, Any]:
     try:
         return json.loads(request.body.decode("utf-8") or "{}")
@@ -109,7 +100,6 @@ def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
             return utc_dt.astimezone(CLIENT_TZ).replace(tzinfo=None)
         except (TypeError, ValueError, OSError):
             pass
-
     return client_now()
 
 
@@ -118,6 +108,8 @@ def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[st
     return {
         "question_id": q.id,
         "text": q.text,
+        "correct_answer": q.correct_answer,
+        "html_content": q.html_content or "",
         "weight": per_w,
         "minutes": max(1, per_w),
         "answer_token": token,
@@ -142,10 +134,6 @@ def _find_show(device: Device, token: str) -> Optional[QuestionShow]:
 
 
 def _apply_answer(device: Device, q: Question, answer_text: str) -> Dict[str, Any]:
-    """Пересчёт веса по правилу +1/−1.
-
-    Используется как fallback, если клиент не прислал weight_after.
-    """
     correct = normalize_math_answer(answer_text) == normalize_math_answer(q.correct_answer)
     cur = device_weight(device, q)
 
@@ -201,24 +189,6 @@ def api_register(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # GET /api/questions/list
-#
-# Один запрос — весь рабочий список вопросов для клиента.
-#
-# Отдаём вопросы текущего предмета устройства по возрастанию id.
-# Пропускаем вопросы, у которых вес 0 (ученик знает назубок).
-# Набираем, пока сумма весов не достигнет min_total_weight (по умолчанию 200).
-#
-# Формат ответа:
-#   {
-#     "questions": [
-#       { "question_id": 1, "text": "...", "correct_answer": "...", "weight": 5 },
-#       ...
-#     ],
-#     "total_weight": 215,
-#     "min_total_weight": 200,
-#     "subject_id": 1,
-#     "topic_id": 2,
-#   }
 # ---------------------------------------------------------------------------
 @require_http_methods(["GET"])
 def api_questions_list(request: HttpRequest) -> JsonResponse:
@@ -242,7 +212,6 @@ def api_questions_list(request: HttpRequest) -> JsonResponse:
     else:
         base_qs = Question.objects.none()
 
-    # Веса этого устройства по всем вопросам предмета.
     weight_map = {
         r.question_id: max(int(r.weight), WEIGHT_MIN)
         for r in DeviceWeight.objects.filter(device_id=dev.id)
@@ -261,6 +230,7 @@ def api_questions_list(request: HttpRequest) -> JsonResponse:
                 "question_id": q.id,
                 "text": q.text,
                 "correct_answer": q.correct_answer,
+                "html_content": q.html_content or "",
                 "weight": w,
             }
         )
@@ -552,6 +522,7 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
                 "question_id": q.id,
                 "text": q.text,
                 "correct_answer": q.correct_answer,
+                "html_content": q.html_content or "",
                 "weight": w,
                 "minutes": max(1, w),
                 "topic_name": q.topic.name if q.topic else None,
@@ -776,6 +747,7 @@ def api_questions_batch(request: HttpRequest) -> JsonResponse:
                 "question_id": q.id,
                 "text": q.text,
                 "correct_answer": q.correct_answer,
+                "html_content": q.html_content or "",
                 "weight": w,
                 "minutes": max(1, w),
                 "topic_name": q.topic.name if q.topic else None,

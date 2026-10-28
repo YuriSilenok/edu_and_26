@@ -1,9 +1,16 @@
 """Админка Django — заменяет самописную веб-панель FastAPI-версии.
 
 Разделы и поля отображаются по-русски благодаря verbose_name в моделях;
-здесь мы добавляем заголовки колонок, фильтры, поиск и группировку полей.
+здесь добавляем заголовки колонок, фильтры, поиск и группировку полей.
+
+ИНТЕРАКТИВНЫЕ ВОПРОСЫ:
+  У Question есть поле html_content. Если оно непустое — рядом
+  показывается предпросмотр в iframe, чтобы родитель видел вопрос
+  ровно так, как его увидит ученик. Песочница iframe разрешает
+  выполнение JS, но не даёт доступа к родительской странице админки.
 """
 from django.contrib import admin
+from django.utils.safestring import mark_safe
 
 from .models import (
     Device,
@@ -80,18 +87,55 @@ class TopicAdmin(admin.ModelAdmin):
 # ---------------------------------------------------------------------------
 @admin.register(Question)
 class QuestionAdmin(admin.ModelAdmin):
-    list_display = ("id", "text", "correct_answer", "topic", "enabled", "created_at")
+    list_display = ("id", "text", "correct_answer", "topic", "enabled",
+                    "is_html", "created_at")
     list_display_links = ("id", "text")
     list_filter = ("enabled", "topic__subject", "topic")
     list_editable = ("enabled",)
     search_fields = ("text", "correct_answer")
     autocomplete_fields = ("topic",)
-    readonly_fields = ("created_at",)
+    readonly_fields = ("created_at", "html_preview")
     ordering = ("id",)
     fieldsets = (
         (None, {"fields": ("topic", "text", "correct_answer", "enabled")}),
+        ("Интерактивный вопрос (HTML)", {
+            "fields": ("html_content", "html_preview"),
+            "classes": ("collapse",),
+            "description": (
+                "Если поле заполнено, клиент покажет вопрос через WebView. "
+                "JS внутри HTML должен в нужный момент вызвать "
+                "<code>Android.onAnswer('ваш_ответ')</code>. "
+                "Строка ответа должна совпадать с полем «Правильный ответ»."
+            ),
+        }),
         ("Служебное", {"fields": ("created_at",), "classes": ("collapse",)}),
     )
+
+    @admin.display(description="HTML", boolean=True)
+    def is_html(self, obj):
+        return bool((obj.html_content or "").strip())
+
+    @admin.display(description="Предпросмотр HTML")
+    def html_preview(self, obj):
+        if obj is None:
+            return "—"
+        html = (obj.html_content or "").strip()
+        if not html:
+            return "—"
+        # Экранируем спецсимволы, чтобы безопасно вставить в srcdoc.
+        safe = (
+            html.replace("&", "&amp;")
+                .replace('"', "&quot;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+        )
+        # В srcdoc содержимое уже экранировано — браузер сам его раскодирует.
+        return mark_safe(
+            f'<iframe sandbox="allow-scripts" '
+            f'style="width:100%;height:400px;border:1px solid #555;'
+            f'background:#181a24;border-radius:6px;" '
+            f'srcdoc="{safe}"></iframe>'
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -114,14 +158,9 @@ class DeviceAdmin(admin.ModelAdmin):
     autocomplete_fields = ("subject", "topic")
     readonly_fields = ("fingerprint", "created_at")
     ordering = ("-id",)
-    # inlines = [DeviceWeightInline]   ← убрано
     fieldsets = (
-        (None, {
-            "fields": ("name", "fingerprint", "created_at"),
-        }),
-        ("Текущее состояние", {
-            "fields": ("subject", "topic", "unlocked_until"),
-        }),
+        (None, {"fields": ("name", "fingerprint", "created_at")}),
+        ("Текущее состояние", {"fields": ("subject", "topic", "unlocked_until")}),
     )
 
     @admin.display(description="Отпечаток", ordering="fingerprint")

@@ -10,29 +10,16 @@ import org.json.JSONObject;
 /**
  * Локальный кэш вопросов и очередь отложенных синхронизаций.
  *
- * АРХИТЕКТУРА:
- *   - Сервер — источник правды по весам. Клиент не пересчитывает вес сам.
- *   - Клиент один раз запрашивает список вопросов через
- *     GET /api/questions/list?fingerprint=...&min_total_weight=200.
- *     Сервер отдаёт вопросы по возрастанию id (пропуская те, у кого вес 0),
- *     пока сумма весов не наберёт не меньше 200.
- *   - Когда локальная сумма весов становится меньше 200 — клиент снова
- *     запрашивает список. Полученный список ЗАМЕНЯЕТ локальный.
- *   - На каждый ответ клиент шлёт item в /api/questions/sync с полями
- *     answer_token, question_id, answer_text, answered_at_ms, weight_after.
- *     Если запрос не удался — item кладётся в очередь отложенных запросов
- *     вместе с текстом ошибки. На старте очередь переотправляется.
+ * ПОДДЕРЖКА HTML-ВОПРОСОВ:
+ *   В JSON каждого вопроса, помимо text и correct_answer, хранится
+ *   html_content. Если он непустой — MainActivity отображает вопрос
+ *   через WebView, а не через TextView.
  *
- * КЭШ (SharedPreferences "offline_cache"):
- *   "questions_cache"     — JSON-массив текущего списка вопросов
- *   "pending_syncs"       — JSON-массив отложенных запросов
- *   "shown_question_ids"  — {qid: last_shown_ms}, правило 1 час
- *   "fingerprint"         — отпечаток устройства
- *
- * ВЫБОР ВОПРОСА:
- *   1. Отбрасываем показанные менее 1 часа назад (по shown_question_ids).
- *   2. Из оставшихся выбираем случайно с вероятностью,
- *      пропорциональной весу вопроса (roulette-wheel selection).
+ * ОСТАЛЬНОЕ — как раньше:
+ *   - клиент запрашивает список через /api/questions/list?min_total_weight=200;
+ *   - пересчитывает вес локально по +1/−1;
+ *   - отправляет ответы на сервер, при неудаче — в очередь pending_syncs;
+ *   - выбирает вопрос roulette-wheel с правилом «1 час».
  */
 public class QuestionStore {
 
@@ -50,13 +37,7 @@ public class QuestionStore {
     private static final int MIN_WEIGHT = 0;
     private static final int MAX_WEIGHT = 1000;
 
-    /** Порог, ниже которого клиент перезапрашивает список вопросов. */
     private static final int MIN_TOTAL_WEIGHT = 200;
-
-    /** Сколько раз пытаемся догрузить список за один вызов, если сервер
-     *  вернул меньше 200 по сумме весов (например, вопросов физически
-     *  меньше 200). Одна попытка — обычный сценарий. */
-    private static final int MAX_LIST_ATTEMPTS = 1;
 
     private static volatile JSONArray sMemoryCache = null;
     private static final Object sCacheLock = new Object();
@@ -67,7 +48,7 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Кэш вопросов
+    // Кэш
     // ==================================================================
 
     public static JSONArray loadCache(Context ctx) {
@@ -109,7 +90,6 @@ public class QuestionStore {
         catch (Exception e) { return 0; }
     }
 
-    /** Суммарный вес всех вопросов в кэше. */
     public static int getTotalWeight(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -117,8 +97,8 @@ public class QuestionStore {
             for (int i = 0; i < cache.length(); i++) {
                 JSONObject q = cache.optJSONObject(i);
                 if (q == null) continue;
-                total += Math.max(MIN_WEIGHT,
-                        q.optInt("weight", DEFAULT_WEIGHT));
+                total += Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT,
+                        q.optInt("weight", DEFAULT_WEIGHT)));
             }
             return total;
         } catch (Exception e) {
@@ -127,68 +107,98 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Загрузка списка вопросов с сервера
+    // Вес
     // ==================================================================
 
-    /**
-     * Один запрос — весь рабочий список вопросов.
-     * Сервер отдаёт вопросы по возрастанию id, пропуская те, у кого вес 0,
-     * пока сумма весов не наберёт MIN_TOTAL_WEIGHT.
-     *
-     * Полученный список ЗАМЕНЯЕТ локальный кэш. Метку shown_question_ids
-     * не трогаем — она нужна для правила «не чаще раза в час».
-     */
+    public static int getQuestionWeight(Context ctx, int questionId) {
+        try {
+            JSONArray cache = loadCache(ctx);
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optInt("question_id", 0) == questionId) {
+                    int w = q.optInt("weight", DEFAULT_WEIGHT);
+                    return Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, w));
+                }
+            }
+        } catch (Exception e) { }
+        return DEFAULT_WEIGHT;
+    }
+
+    public static int applyAnswerToWeight(Context ctx, int questionId, boolean correct) {
+        try {
+            JSONArray cache = loadCache(ctx);
+            int result = DEFAULT_WEIGHT;
+            for (int i = 0; i < cache.length(); i++) {
+                JSONObject q = cache.optJSONObject(i);
+                if (q == null) continue;
+                if (q.optInt("question_id", 0) == questionId) {
+                    int old = q.optInt("weight", DEFAULT_WEIGHT);
+                    old = Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, old));
+                    int next = correct ? old - 1 : old + 1;
+                    next = Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, next));
+                    q.put("weight", next);
+                    result = next;
+                    break;
+                }
+            }
+            saveCache(ctx, cache);
+            return result;
+        } catch (Exception e) {
+            return DEFAULT_WEIGHT;
+        }
+    }
+
+    // ==================================================================
+    // Загрузка списка вопросов
+    // ==================================================================
+
     public static void fetchQuestionList(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
         if (!Server.isNetworkAvailable(ctx)) return;
 
-        for (int attempt = 0; attempt < MAX_LIST_ATTEMPTS; attempt++) {
-            JSONObject resp;
-            try {
-                resp = Server.get(
-                        "/api/questions/list?fingerprint=" + fingerprint
-                                + "&min_total_weight=" + MIN_TOTAL_WEIGHT);
-            } catch (Exception e) {
-                Log.e(LOG_TAG, "fetchQuestionList: GET упал: " + e.getMessage());
-                return;
-            }
-
-            JSONArray arr = resp.optJSONArray("questions");
-            if (arr == null) {
-                Log.w(LOG_TAG, "fetchQuestionList: в ответе нет questions");
-                return;
-            }
-
-            JSONArray fresh = new JSONArray();
-            int total = 0;
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject q = arr.optJSONObject(i);
-                if (q == null) continue;
-                int qid = q.optInt("question_id", 0);
-                if (qid <= 0) continue;
-                int w = q.optInt("weight", DEFAULT_WEIGHT);
-                if (w < MIN_WEIGHT) w = MIN_WEIGHT;
-                if (w > MAX_WEIGHT) w = MAX_WEIGHT;
-
-                JSONObject clean = new JSONObject();
-                try {
-                    clean.put("question_id", qid);
-                    clean.put("text", q.optString("text", ""));
-                    clean.put("correct_answer", q.optString("correct_answer", ""));
-                    clean.put("weight", w);
-                } catch (Exception ignored) { continue; }
-                fresh.put(clean);
-                total += w;
-            }
-
-            saveCache(ctx, fresh);
-            Log.i(LOG_TAG, "fetchQuestionList: загружено вопросов=" + fresh.length()
-                    + " total_weight=" + total);
-
-            // Если сервер вернул меньше порога — второго запроса не делаем:
-            // значит, у ученика физически меньше 200 «незнакомых» вопросов.
+        JSONObject resp;
+        try {
+            resp = Server.get(
+                    "/api/questions/list?fingerprint=" + fingerprint
+                            + "&min_total_weight=" + MIN_TOTAL_WEIGHT);
+        } catch (Exception e) {
+            Log.e(LOG_TAG, "fetchQuestionList: GET упал: " + e.getMessage());
             return;
         }
+
+        JSONArray arr = resp.optJSONArray("questions");
+        if (arr == null) {
+            Log.w(LOG_TAG, "fetchQuestionList: в ответе нет questions");
+            return;
+        }
+
+        JSONArray fresh = new JSONArray();
+        int total = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject q = arr.optJSONObject(i);
+            if (q == null) continue;
+            int qid = q.optInt("question_id", 0);
+            if (qid <= 0) continue;
+            int w = q.optInt("weight", DEFAULT_WEIGHT);
+            if (w < MIN_WEIGHT) w = MIN_WEIGHT;
+            if (w > MAX_WEIGHT) w = MAX_WEIGHT;
+
+            JSONObject clean = new JSONObject();
+            try {
+                clean.put("question_id", qid);
+                clean.put("text", q.optString("text", ""));
+                clean.put("correct_answer", q.optString("correct_answer", ""));
+                clean.put("html_content", q.optString("html_content", ""));
+                clean.put("weight", w);
+            } catch (Exception ignored) { continue; }
+            fresh.put(clean);
+            total += w;
+        }
+
+        saveCache(ctx, fresh);
+        Log.i(LOG_TAG, "fetchQuestionList: загружено вопросов=" + fresh.length()
+                + " total_weight=" + total);
     }
 
     public static void fetchQuestionListInBackground(final Context ctx,
@@ -229,12 +239,6 @@ public class QuestionStore {
         catch (Exception e) { return 0; }
     }
 
-    /**
-     * Положить item в очередь отложенных запросов вместе с текстом ошибки.
-     * Если токен уже есть в очереди (повторный ответ на тот же вопрос
-     * до синхронизации) — заменяем старую запись новой, чтобы не копить
-     * мусор.
-     */
     private static void enqueuePending(Context ctx, JSONObject item, String errorText) {
         try {
             String token = item.optString("answer_token", "");
@@ -258,7 +262,7 @@ public class QuestionStore {
             fresh.put(entry);
 
             savePending(ctx, fresh);
-            Log.w(LOG_TAG, "enqueuePending: в очередь добавлен токен="
+            Log.w(LOG_TAG, "enqueuePending: добавлен токен="
                     + (token.length() > 8 ? token.substring(0, 8) : token)
                     + ", всего в очереди=" + fresh.length());
         } catch (Exception e) {
@@ -266,13 +270,6 @@ public class QuestionStore {
         }
     }
 
-    /**
-     * Отправить один item. Возвращает null при успехе (сервер ответил 200,
-     * запись применена или уже была применена), иначе — текст ошибки.
-     *
-     * Если сервер вернул «applied» — считаем успехом.
-     * Если «skipped» — тоже успех: сервер уже видел этот ответ.
-     */
     private static String tryPushItem(Context ctx, String fingerprint, JSONObject item) {
         JSONObject body = new JSONObject();
         JSONArray items = new JSONArray();
@@ -293,9 +290,6 @@ public class QuestionStore {
 
         JSONArray results = resp.optJSONArray("results");
         if (results == null || results.length() == 0) {
-            // Сервер не вернул results — считаем, что item принят (200 OK
-            // без ошибок), но на всякий случай фиксируем это в логе.
-            Log.w(LOG_TAG, "tryPushItem: пустой results — считаем успехом");
             return null;
         }
 
@@ -310,11 +304,6 @@ public class QuestionStore {
         return "сервер вернул неожиданный статус";
     }
 
-    /**
-     * Собрать все несжатые ответы из кэша в очередь отложенных запросов.
-     * Нужно перед отправкой: сначала накопленное из кэша, потом — то, что
-     * уже лежит в pending с прошлых запусков.
-     */
     private static void collectUnsyncedFromCache(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -334,7 +323,6 @@ public class QuestionStore {
                     item.put("weight_after", q.optInt("weight_after", DEFAULT_WEIGHT));
                 }
 
-                // Если токена ещё нет в очереди — добавляем без текста ошибки.
                 String token = item.optString("answer_token", "");
                 JSONArray pending = loadPending(ctx);
                 boolean exists = false;
@@ -351,21 +339,12 @@ public class QuestionStore {
                 if (!exists) {
                     enqueuePending(ctx, item, "");
                 }
-
-                // Помечаем у себя, что ответ «ушёл» из кэша — хранится
-                // только в очереди. Флаг synced не трогаем: он ставится
-                // по факту успешной отправки.
             }
         } catch (Exception e) {
             Log.e(LOG_TAG, "collectUnsyncedFromCache: упал", e);
         }
     }
 
-    /**
-     * Отправить очередь отложенных запросов.
-     * Возвращает true, если всё отправлено (очередь пуста).
-     * При ошибке запись остаётся в очереди с обновлённым текстом ошибки.
-     */
     public static boolean flushPending(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return false;
 
@@ -396,21 +375,10 @@ public class QuestionStore {
 
             savePending(ctx, stillPending);
 
-            // Помечаем вопросы в кэше, чьи токены успешно ушли.
             try {
                 JSONArray cache = loadCache(ctx);
                 boolean cacheChanged = false;
-                for (int i = 0; i < stillPending.length(); i++) {
-                    JSONObject e = stillPending.optJSONObject(i);
-                    if (e == null) continue;
-                    JSONObject it = e.optJSONObject("item");
-                    if (it == null) continue;
-                    // Осталось в очереди — вопрос в кэше не трогаем.
-                }
                 if (sent > 0) {
-                    // Токены, ушедшие успешно, — это те, что НЕ остались в
-                    // stillPending. Проходим по кэшу и ставим synced=true
-                    // для тех, чей answer_token отсутствует в очереди.
                     java.util.Set<String> pendingTokens = new java.util.HashSet<String>();
                     for (int i = 0; i < stillPending.length(); i++) {
                         JSONObject e = stillPending.optJSONObject(i);
@@ -443,18 +411,10 @@ public class QuestionStore {
         }
     }
 
-    /**
-     * Полный цикл синхронизации на старте:
-     *   1. Собрать несинхронизированные ответы из кэша в очередь.
-     *   2. Отправить всё, что накопилось в очереди (включая прошлые запуски).
-     *   3. Если сумма весов в кэше < MIN_TOTAL_WEIGHT — перезапросить список.
-     */
     public static void startupSync(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
-
         collectUnsyncedFromCache(ctx);
         flushPending(ctx, fingerprint);
-
         if (getTotalWeight(ctx) < MIN_TOTAL_WEIGHT) {
             fetchQuestionList(ctx, fingerprint);
         }
@@ -466,9 +426,8 @@ public class QuestionStore {
         final Context appCtx = ctx.getApplicationContext();
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    startupSync(appCtx, fingerprint);
-                } catch (Exception e) {
+                try { startupSync(appCtx, fingerprint); }
+                catch (Exception e) {
                     Log.e(LOG_TAG, "startupSyncInBackground: поток упал", e);
                 }
             }
@@ -476,19 +435,12 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Обновление записи об ответе (без пересчёта веса)
+    // Запись ответа
     // ==================================================================
 
-    /**
-     * Зафиксировать в JSON-объекте вопроса информацию об ответе:
-     * новый токен, время, верно/неверно, текст ответа ученика.
-     * Вес НЕ меняем — его пересчитает сервер, а актуальный список
-     * вопросов клиент получит запросом /api/questions/list.
-     *
-     * Флаг synced=false, чтобы запись попала в очередь отправки.
-     */
     public static void setAnswerFields(Context ctx, int questionId,
                                        boolean correct,
+                                       int weightAfter,
                                        String userAnswerText) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -499,6 +451,7 @@ public class QuestionStore {
                     q.put("answer_token", java.util.UUID.randomUUID().toString());
                     q.put("answered_at_ms", System.currentTimeMillis());
                     q.put("answer_correct", correct);
+                    q.put("weight_after", weightAfter);
                     q.put("user_answer_text", userAnswerText == null ? "" : userAnswerText);
                     q.put("synced", false);
                     break;
@@ -508,15 +461,6 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
-    // ==================================================================
-    // Отправка ответа сразу после ответа ученика
-    // ==================================================================
-
-    /**
-     * Взять последний ответ на вопрос из кэша, попробовать отправить,
-     * при неудаче — положить в очередь отложенных запросов.
-     * Вызывается сразу после setAnswerFields.
-     */
     public static void pushAnswerNow(Context ctx, String fingerprint, int questionId) {
         if (fingerprint == null || fingerprint.length() == 0) return;
 
@@ -535,6 +479,9 @@ public class QuestionStore {
                 item.put("question_id", questionId);
                 item.put("answer_text", q.optString("user_answer_text", ""));
                 item.put("answered_at_ms", q.optLong("answered_at_ms", 0));
+                if (q.has("weight_after")) {
+                    item.put("weight_after", q.optInt("weight_after", DEFAULT_WEIGHT));
+                }
                 break;
             }
         } catch (Exception e) {
@@ -545,7 +492,6 @@ public class QuestionStore {
 
         String err = tryPushItem(ctx, fingerprint, item);
         if (err == null) {
-            // Успех — сразу отмечаем synced и пробуем вытолкнуть очередь.
             try {
                 JSONArray cache = loadCache(ctx);
                 for (int i = 0; i < cache.length(); i++) {
@@ -561,7 +507,6 @@ public class QuestionStore {
 
             flushPending(ctx, fingerprint);
 
-            // Перезапрашиваем список, если суммарный вес упал ниже порога.
             if (getTotalWeight(ctx) < MIN_TOTAL_WEIGHT) {
                 fetchQuestionListInBackground(ctx, fingerprint);
             }
@@ -577,9 +522,8 @@ public class QuestionStore {
         final Context appCtx = ctx.getApplicationContext();
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    pushAnswerNow(appCtx, fingerprint, questionId);
-                } catch (Exception e) {
+                try { pushAnswerNow(appCtx, fingerprint, questionId); }
+                catch (Exception e) {
                     Log.e(LOG_TAG, "pushAnswerInBackground: поток упал", e);
                 }
             }
@@ -601,10 +545,9 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Выбор вопроса: правило 1 час + roulette-wheel по весу
+    // Выбор вопроса
     // ==================================================================
 
-    /** Отметить вопрос показанным сейчас. */
     private static void markQuestionShown(Context ctx, int questionId) {
         try {
             JSONObject o = new JSONObject(prefs(ctx).getString(KEY_SHOWN_IDS, "{}"));
@@ -627,17 +570,6 @@ public class QuestionStore {
         return shown;
     }
 
-    /**
-     * Выбор вопроса:
-     *   1. Берём все вопросы из кэша.
-     *   2. Отбрасываем показанные менее 1 часа назад.
-     *   3. Среди оставшихся выбираем случайно с вероятностью,
-     *      пропорциональной весу (roulette-wheel).
-     *   4. Помечаем выбранный как показанный сейчас.
-     *
-     * Если кандидатов с весом > 0 нет (например, все показаны), но есть
-     * вопросы с весом 0 — возвращаем null: такие вопросы не задаются.
-     */
     public static JSONObject pickNext(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -656,7 +588,7 @@ public class QuestionStore {
                 int qid = q.optInt("question_id", 0);
                 if (qid <= 0) continue;
                 int w = q.optInt("weight", DEFAULT_WEIGHT);
-                if (w <= 0) continue;   // вес 0 не задаём
+                if (w <= 0) continue;
 
                 String key = String.valueOf(qid);
                 Long last = shown.get(key);
@@ -669,7 +601,6 @@ public class QuestionStore {
 
             if (candidates.isEmpty()) return null;
 
-            // Roulette-wheel: бросаем случайное число от 1 до totalWeight.
             int roll = 1 + (int) (Math.random() * totalWeight);
             int acc = 0;
             int idx = -1;
@@ -687,7 +618,6 @@ public class QuestionStore {
         }
     }
 
-    /** Ближайший момент, когда какой-нибудь вопрос снова станет доступен. */
     public static long earliestAvailableMs(Context ctx) {
         try {
             java.util.Map<String, Long> shown = loadShownMap(ctx);
@@ -707,7 +637,7 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Вспомогательное: вес и минуты по JSON-объекту вопроса
+    // Вспомогательное
     // ==================================================================
 
     public static int rewardMinutes(Context ctx, JSONObject q) {
@@ -721,10 +651,6 @@ public class QuestionStore {
         int w = q.optInt("weight", DEFAULT_WEIGHT);
         return Math.max(1, Math.min(MAX_WEIGHT, w));
     }
-
-    // ==================================================================
-    // ISO-дата -> миллисекунды (без изменений)
-    // ==================================================================
 
     public static long toMillis(String iso) {
         if (iso == null) return 0;
