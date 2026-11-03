@@ -1,16 +1,4 @@
-"""HTTP-вьюхи, повторяющие контракт FastAPI-версии.
-
-ВРЕМЯ:
-  Единственная точка правды по «текущему времени» на сервере — client_now().
-
-ВЕСА:
-  Диапазон — [0, 1000]. 0 допустим.
-
-ИНТЕРАКТИВНЫЕ ВОПРОСЫ:
-  Если у Question заполнен html_content — он отдаётся клиенту в поле
-  html_content. Клиент в этом случае показывает вопрос через WebView,
-  а не через TextView. Ответ ждём в том же виде, что в correct_answer.
-"""
+"""HTTP-вьюхи."""
 from __future__ import annotations
 
 import datetime as dt
@@ -32,18 +20,22 @@ from .constants import (
 )
 from .logic import (
     access_minutes,
+    apply_answer_with_time,
     cleanup_old_shows,
     default_topic,
     device_fingerprint,
     device_weight,
     failure_weight,
+    get_avg_answer_seconds,
     iso_utc,
     new_question_token,
     normalize_math_answer,
     pick_weighted_question,
+    recompute_avg_answer_seconds,
     record_question_show,
     set_device_weight,
     success_weight,
+    time_marks,
 )
 from .models import (
     Device,
@@ -87,6 +79,7 @@ def _get_or_create_device(fingerprint: str) -> Device:
         defaults={
             "subject_id": topic.subject_id if topic else None,
             "topic_id": topic.id if topic else None,
+            "avg_answer_seconds": 5.0,
         },
     )
     return dev
@@ -103,6 +96,19 @@ def _parse_answered_at(item: Dict[str, Any]) -> dt.datetime:
     return client_now()
 
 
+def _parse_answer_seconds(item: Dict[str, Any]) -> Optional[float]:
+    v = item.get("answer_seconds")
+    if v is None:
+        return None
+    try:
+        x = float(v)
+        if x < 0:
+            return None
+        return x
+    except (TypeError, ValueError):
+        return None
+
+
 def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[str, Any]:
     per_w = device_weight(device, q)
     return {
@@ -116,46 +122,12 @@ def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[st
     }
 
 
-def _extend_unlock(device: Device, minutes: int) -> None:
-    now = client_now()
-    base = (
-        device.unlocked_until
-        if device.unlocked_until and device.unlocked_until > now
-        else now
-    )
-    device.unlocked_until = base + dt.timedelta(minutes=minutes)
-    device.save(update_fields=["unlocked_until"])
-
-
-def _find_show(device: Device, token: str) -> Optional[QuestionShow]:
-    return QuestionShow.objects.filter(
-        answer_token=token, device_id=device.id
-    ).first()
-
-
-def _apply_answer(device: Device, q: Question, answer_text: str) -> Dict[str, Any]:
-    correct = normalize_math_answer(answer_text) == normalize_math_answer(q.correct_answer)
-    cur = device_weight(device, q)
-
-    minutes = 0
-    if correct:
-        minutes = access_minutes(device, q)
-        new_val = set_device_weight(device, q, success_weight(cur))
-        _extend_unlock(device, minutes)
-    else:
-        new_val = set_device_weight(device, q, failure_weight(cur))
-
-    return {
-        "is_correct": correct,
-        "correct_answer": q.correct_answer,
-        "new_weight": new_val,
-        "added_minutes": minutes,
-        "unlocked_until": iso_utc(device.unlocked_until),
-    }
-
-
 # ---------------------------------------------------------------------------
 # POST /api/register
+#
+# Идемпотентен: если fingerprint известен — возвращаем текущее состояние
+# (avg_answer_seconds, unlocked_until). Клиент после переустановки
+# восстанавливает данные по fingerprint.
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -174,7 +146,11 @@ def api_register(request: HttpRequest) -> JsonResponse:
             subject_id=topic.subject_id if topic else None,
             topic_id=topic.id if topic else None,
             unlocked_until=None,
+            avg_answer_seconds=5.0,
         )
+
+    avg = get_avg_answer_seconds(dev)
+    t1, t2 = time_marks(avg)
 
     return JsonResponse(
         {
@@ -183,6 +159,10 @@ def api_register(request: HttpRequest) -> JsonResponse:
             "topic_id": dev.topic_id,
             "topic_name": dev.topic.name if dev.topic else None,
             "subject_name": dev.subject.name if dev.subject else None,
+            "avg_answer_seconds": avg,
+            "time_mark_1": t1,
+            "time_mark_2": t2,
+            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
 
@@ -238,6 +218,9 @@ def api_questions_list(request: HttpRequest) -> JsonResponse:
         if total_weight >= min_total:
             break
 
+    avg = get_avg_answer_seconds(dev)
+    t1, t2 = time_marks(avg)
+
     return JsonResponse(
         {
             "questions": payload,
@@ -245,6 +228,9 @@ def api_questions_list(request: HttpRequest) -> JsonResponse:
             "min_total_weight": min_total,
             "subject_id": dev.subject_id,
             "topic_id": dev.topic_id,
+            "avg_answer_seconds": avg,
+            "time_mark_1": t1,
+            "time_mark_2": t2,
         }
     )
 
@@ -278,11 +264,17 @@ def api_questions_start(request: HttpRequest) -> JsonResponse:
     token = new_question_token()
     record_question_show(dev, q, token)
 
+    avg = get_avg_answer_seconds(dev)
+    t1, t2 = time_marks(avg)
+
     return JsonResponse(
         {
             "topic_id": q.topic_id,
             "topic_name": q.topic.name if q.topic else None,
             "question": _serialize_question(dev, q, token),
+            "avg_answer_seconds": avg,
+            "time_mark_1": t1,
+            "time_mark_2": t2,
         }
     )
 
@@ -307,7 +299,9 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
     question_id = body.get("question_id")
 
     if answer_token:
-        show = _find_show(dev, answer_token)
+        show = QuestionShow.objects.filter(
+            answer_token=answer_token, device_id=dev.id
+        ).first()
         if show is not None:
             q = Question.objects.filter(id=show.question_id).first()
             if show.answered_at is not None:
@@ -333,20 +327,21 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
         return _err(404, "Вопрос не найден")
 
     answer_text = body.get("answer_text", "") or ""
+    answer_seconds = _parse_answer_seconds(body)
 
     with transaction.atomic():
-        result = _apply_answer(dev, q, answer_text)
+        result = apply_answer_with_time(dev, q, answer_text, answer_seconds)
 
         if show is not None:
             show.answered_at = _parse_answered_at(body)
-            show.save(update_fields=["answered_at"])
+            show.answer_seconds = answer_seconds if not result["expired"] else None
+            show.save(update_fields=["answered_at", "answer_seconds"])
 
-        next_question = pick_weighted_question(dev)
-        next_data = None
-        if next_question is not None:
-            next_token = new_question_token()
-            record_question_show(dev, next_question, next_token)
-            next_data = _serialize_question(dev, next_question, next_token)
+        if not result["expired"] and answer_seconds is not None:
+            recompute_avg_answer_seconds(dev)
+
+    avg = get_avg_answer_seconds(dev)
+    t1, t2 = time_marks(avg)
 
     return JsonResponse(
         {
@@ -355,8 +350,10 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
             "correct_answer": result["correct_answer"],
             "new_weight": result["new_weight"],
             "already_answered": False,
-            "next_question": next_data,
             "answer_result": result,
+            "avg_answer_seconds": avg,
+            "time_mark_1": t1,
+            "time_mark_2": t2,
         }
     )
 
@@ -380,17 +377,21 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
 
     results = []
     added_minutes = 0
+    recompute_needed = False
 
     with transaction.atomic():
         for item in items:
             token = item.get("answer_token") or ""
             item_qid = item.get("question_id")
             answer_text = item.get("answer_text", "") or ""
-            weight_after = item.get("weight_after")
+            answer_seconds = _parse_answer_seconds(item)
+            expired = bool(item.get("expired", False))
 
             answered_at = _parse_answered_at(item)
 
-            show = _find_show(dev, token) if token else None
+            show = QuestionShow.objects.filter(
+                answer_token=token, device_id=dev.id
+            ).first() if token else None
 
             if show is None:
                 if item_qid is None:
@@ -414,22 +415,19 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                 results.append({"answer_token": token, "status": "skipped"})
                 continue
 
-            result = _apply_answer(dev, q, answer_text)
-
-            if weight_after is not None:
-                try:
-                    w = int(weight_after)
-                    w = min(max(w, WEIGHT_MIN), WEIGHT_MAX)
-                    set_device_weight(dev, q, w)
-                    result["new_weight"] = w
-                except (TypeError, ValueError):
-                    pass
+            result = apply_answer_with_time(dev, q, answer_text, answer_seconds, expired)
 
             show.answered_at = answered_at
-            show.save(update_fields=["answered_at"])
+            show.answer_seconds = (
+                answer_seconds if (not expired and answer_seconds is not None) else None
+            )
+            show.save(update_fields=["answered_at", "answer_seconds"])
 
             if result["is_correct"]:
                 added_minutes += result["added_minutes"]
+
+            if not result["expired"] and answer_seconds is not None:
+                recompute_needed = True
 
             results.append(
                 {
@@ -439,9 +437,17 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
                     "is_correct": result["is_correct"],
                     "correct_answer": result["correct_answer"],
                     "new_weight": result["new_weight"],
+                    "time_penalty": result["time_penalty"],
+                    "expired": result["expired"],
                     "answered_at": answered_at.isoformat(sep=" "),
                 }
             )
+
+        if recompute_needed:
+            recompute_avg_answer_seconds(dev)
+
+    avg = get_avg_answer_seconds(dev)
+    t1, t2 = time_marks(avg)
 
     return JsonResponse(
         {
@@ -450,6 +456,9 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             "added_minutes": added_minutes,
             "unlocked_until": iso_utc(dev.unlocked_until),
             "results": results,
+            "avg_answer_seconds": avg,
+            "time_mark_1": t1,
+            "time_mark_2": t2,
         }
     )
 
@@ -475,17 +484,6 @@ def api_questions_cache(request: HttpRequest) -> JsonResponse:
     total = base_qs.count()
     max_id = base_qs.aggregate(m=Max("id"))["m"] or 0
     version = f"{total}:{max_id}"
-
-    meta_only = (request.GET.get("meta_only") or "").lower() in ("1", "true", "yes")
-    if meta_only:
-        return JsonResponse(
-            {
-                "subject_id": dev.subject_id,
-                "topic_id": dev.topic_id,
-                "total": total,
-                "version": version,
-            }
-        )
 
     try:
         offset = int(request.GET.get("offset", "0"))
@@ -557,6 +555,8 @@ def api_state(request: HttpRequest) -> JsonResponse:
         return _err(422, "field required: fingerprint")
 
     dev = _get_or_create_device(fingerprint)
+    avg = get_avg_answer_seconds(dev)
+    t1, t2 = time_marks(avg)
 
     return JsonResponse(
         {
@@ -565,6 +565,10 @@ def api_state(request: HttpRequest) -> JsonResponse:
             "topic_id": dev.topic_id,
             "topic_name": dev.topic.name if dev.topic else None,
             "subject_name": dev.subject.name if dev.subject else None,
+            "avg_answer_seconds": avg,
+            "time_mark_1": t1,
+            "time_mark_2": t2,
+            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
 
@@ -667,10 +671,7 @@ def _api_weights_update(request: HttpRequest) -> JsonResponse:
         row = existing.get(qid)
         if row is None:
             to_create.append(DeviceWeight(
-                device_id=dev.id,
-                question_id=qid,
-                weight=w,
-                updated_at=now,
+                device_id=dev.id, question_id=qid, weight=w, updated_at=now,
             ))
         elif row.weight != w:
             row.weight = w

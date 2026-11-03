@@ -10,16 +10,16 @@ import org.json.JSONObject;
 /**
  * Локальный кэш вопросов и очередь отложенных синхронизаций.
  *
- * ПОДДЕРЖКА HTML-ВОПРОСОВ:
- *   В JSON каждого вопроса, помимо text и correct_answer, хранится
- *   html_content. Если он непустой — MainActivity отображает вопрос
- *   через WebView, а не через TextView.
+ * ВРЕМЯ ОТВЕТА:
+ *   Клиент хранит avg_answer_seconds, time_mark_1 и time_mark_2 в
+ *   SharedPreferences — они приходят с сервера в /api/register и
+ *   /api/questions/list. MainActivity показывает отсчёт от нуля и
+ *   подсвечивает ученику, когда он приближается к t2.
  *
- * ОСТАЛЬНОЕ — как раньше:
- *   - клиент запрашивает список через /api/questions/list?min_total_weight=200;
- *   - пересчитывает вес локально по +1/−1;
- *   - отправляет ответы на сервер, при неудаче — в очередь pending_syncs;
- *   - выбирает вопрос roulette-wheel с правилом «1 час».
+ *   В item, который уходит в /api/questions/sync, кладутся:
+ *     answer_seconds — сколько секунд прошло с показа до ответа (float);
+ *     expired        — true, если ученик не успел за t2 (тогда сервер
+ *                      не учитывает время в среднем, а вес +1).
  */
 public class QuestionStore {
 
@@ -31,6 +31,10 @@ public class QuestionStore {
     private static final String KEY_PENDING = "pending_syncs";
     private static final String KEY_SHOWN_IDS = "shown_question_ids";
     private static final String KEY_FINGERPRINT = "fingerprint";
+
+    private static final String KEY_AVG_SECONDS = "avg_answer_seconds";
+    private static final String KEY_T1 = "time_mark_1";
+    private static final String KEY_T2 = "time_mark_2";
 
     private static final long HOUR_MS = 1L * 3600L * 1000L;
     private static final int DEFAULT_WEIGHT = 5;
@@ -45,6 +49,50 @@ public class QuestionStore {
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
+    }
+
+    // ==================================================================
+    // Времена ответа (получены с сервера)
+    // ==================================================================
+
+    public static void setTimeMarks(Context ctx, double avg, double t1, double t2) {
+        try {
+            prefs(ctx).edit()
+                    .putLong(KEY_AVG_SECONDS, Double.doubleToRawLongBits(avg))
+                    .putLong(KEY_T1, Double.doubleToRawLongBits(t1))
+                    .putLong(KEY_T2, Double.doubleToRawLongBits(t2))
+                    .apply();
+        } catch (Exception e) { }
+    }
+
+    public static double getAvgAnswerSeconds(Context ctx) {
+        try {
+            long bits = prefs(ctx).getLong(KEY_AVG_SECONDS,
+                    Double.doubleToRawLongBits(5.0));
+            return Double.longBitsToDouble(bits);
+        } catch (Exception e) {
+            return 5.0;
+        }
+    }
+
+    public static double getTimeMark1(Context ctx) {
+        try {
+            long bits = prefs(ctx).getLong(KEY_T1,
+                    Double.doubleToRawLongBits(5.5));
+            return Double.longBitsToDouble(bits);
+        } catch (Exception e) {
+            return 5.5;
+        }
+    }
+
+    public static double getTimeMark2(Context ctx) {
+        try {
+            long bits = prefs(ctx).getLong(KEY_T2,
+                    Double.doubleToRawLongBits(10.0));
+            return Double.longBitsToDouble(bits);
+        } catch (Exception e) {
+            return 10.0;
+        }
     }
 
     // ==================================================================
@@ -106,10 +154,6 @@ public class QuestionStore {
         }
     }
 
-    // ==================================================================
-    // Вес
-    // ==================================================================
-
     public static int getQuestionWeight(Context ctx, int questionId) {
         try {
             JSONArray cache = loadCache(ctx);
@@ -125,25 +169,58 @@ public class QuestionStore {
         return DEFAULT_WEIGHT;
     }
 
-    public static int applyAnswerToWeight(Context ctx, int questionId, boolean correct) {
+    /**
+     * Пересчитать вес по правилам:
+     *   - верно и в пределах t1: −1;
+     *   - верно и между t1 и t2: −1 + 1 = 0 (вес не меняется);
+     *   - неверно: +1 (и +1, если между t1 и t2);
+     *   - просрочено: +1 независимо от верности.
+     *
+     * На клиенте мы не знаем «истинного» ответа — только correctAnswer,
+     * который пришёл с сервера. Поэтому клиент считает локально так же,
+     * как сервер, чтобы показать вес в UI до синхронизации. Сервер всё
+     * равно перезапишет вес своим weight_after.
+     */
+    public static int computeWeightAfter(Context ctx, int questionId,
+                                         boolean correct, double answerSeconds,
+                                         boolean expired) {
+        int old = getQuestionWeight(ctx, questionId);
+        double t1 = getTimeMark1(ctx);
+        double t2 = getTimeMark2(ctx);
+        int next = old;
+
+        if (expired) {
+            next = old + 1;
+        } else {
+            if (correct) next -= 1;
+            else next += 1;
+
+            if (answerSeconds > t1 && answerSeconds <= t2) {
+                next += 1;
+            }
+        }
+        next = Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, next));
+        return next;
+    }
+
+    public static int applyAnswerToWeight(Context ctx, int questionId,
+                                          boolean correct,
+                                          double answerSeconds,
+                                          boolean expired) {
         try {
+            int next = computeWeightAfter(ctx, questionId, correct,
+                    answerSeconds, expired);
             JSONArray cache = loadCache(ctx);
-            int result = DEFAULT_WEIGHT;
             for (int i = 0; i < cache.length(); i++) {
                 JSONObject q = cache.optJSONObject(i);
                 if (q == null) continue;
                 if (q.optInt("question_id", 0) == questionId) {
-                    int old = q.optInt("weight", DEFAULT_WEIGHT);
-                    old = Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, old));
-                    int next = correct ? old - 1 : old + 1;
-                    next = Math.max(MIN_WEIGHT, Math.min(MAX_WEIGHT, next));
                     q.put("weight", next);
-                    result = next;
                     break;
                 }
             }
             saveCache(ctx, cache);
-            return result;
+            return next;
         } catch (Exception e) {
             return DEFAULT_WEIGHT;
         }
@@ -173,6 +250,11 @@ public class QuestionStore {
             return;
         }
 
+        double avg = resp.optDouble("avg_answer_seconds", 5.0);
+        double t1 = resp.optDouble("time_mark_1", avg * 1.1);
+        double t2 = resp.optDouble("time_mark_2", avg * 2.0);
+        setTimeMarks(ctx, avg, t1, t2);
+
         JSONArray fresh = new JSONArray();
         int total = 0;
         for (int i = 0; i < arr.length(); i++) {
@@ -197,8 +279,9 @@ public class QuestionStore {
         }
 
         saveCache(ctx, fresh);
-        Log.i(LOG_TAG, "fetchQuestionList: загружено вопросов=" + fresh.length()
-                + " total_weight=" + total);
+        Log.i(LOG_TAG, "fetchQuestionList: вопросов=" + fresh.length()
+                + " total_weight=" + total
+                + " avg=" + avg + " t1=" + t1 + " t2=" + t2);
     }
 
     public static void fetchQuestionListInBackground(final Context ctx,
@@ -207,9 +290,8 @@ public class QuestionStore {
         final Context appCtx = ctx.getApplicationContext();
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    fetchQuestionList(appCtx, fingerprint);
-                } catch (Exception e) {
+                try { fetchQuestionList(appCtx, fingerprint); }
+                catch (Exception e) {
                     Log.e(LOG_TAG, "fetchQuestionListInBackground: поток упал", e);
                 }
             }
@@ -262,9 +344,6 @@ public class QuestionStore {
             fresh.put(entry);
 
             savePending(ctx, fresh);
-            Log.w(LOG_TAG, "enqueuePending: добавлен токен="
-                    + (token.length() > 8 ? token.substring(0, 8) : token)
-                    + ", всего в очереди=" + fresh.length());
         } catch (Exception e) {
             Log.e(LOG_TAG, "enqueuePending: упал", e);
         }
@@ -288,18 +367,24 @@ public class QuestionStore {
             return "сеть/сервер: " + e.getMessage();
         }
 
+        // Обновляем локальные отметки времени из ответа.
+        try {
+            if (resp.has("avg_answer_seconds")) {
+                double avg = resp.optDouble("avg_answer_seconds", 5.0);
+                double t1 = resp.optDouble("time_mark_1", avg * 1.1);
+                double t2 = resp.optDouble("time_mark_2", avg * 2.0);
+                setTimeMarks(ctx, avg, t1, t2);
+            }
+        } catch (Exception ignored) { }
+
         JSONArray results = resp.optJSONArray("results");
-        if (results == null || results.length() == 0) {
-            return null;
-        }
+        if (results == null || results.length() == 0) return null;
 
         for (int i = 0; i < results.length(); i++) {
             JSONObject r = results.optJSONObject(i);
             if (r == null) continue;
             String status = r.optString("status", "");
-            if ("applied".equals(status) || "skipped".equals(status)) {
-                return null;
-            }
+            if ("applied".equals(status) || "skipped".equals(status)) return null;
         }
         return "сервер вернул неожиданный статус";
     }
@@ -322,6 +407,8 @@ public class QuestionStore {
                 if (q.has("weight_after")) {
                     item.put("weight_after", q.optInt("weight_after", DEFAULT_WEIGHT));
                 }
+                item.put("answer_seconds", q.optDouble("answer_seconds", 0.0));
+                item.put("expired", q.optBoolean("expired", false));
 
                 String token = item.optString("answer_token", "");
                 JSONArray pending = loadPending(ctx);
@@ -336,9 +423,7 @@ public class QuestionStore {
                         break;
                     }
                 }
-                if (!exists) {
-                    enqueuePending(ctx, item, "");
-                }
+                if (!exists) enqueuePending(ctx, item, "");
             }
         } catch (Exception e) {
             Log.e(LOG_TAG, "collectUnsyncedFromCache: упал", e);
@@ -362,9 +447,8 @@ public class QuestionStore {
                 if (item == null) continue;
 
                 String err = tryPushItem(ctx, fingerprint, item);
-                if (err == null) {
-                    sent++;
-                } else {
+                if (err == null) sent++;
+                else {
                     try {
                         entry.put("error", err);
                         entry.put("failed_at_ms", System.currentTimeMillis());
@@ -377,7 +461,6 @@ public class QuestionStore {
 
             try {
                 JSONArray cache = loadCache(ctx);
-                boolean cacheChanged = false;
                 if (sent > 0) {
                     java.util.Set<String> pendingTokens = new java.util.HashSet<String>();
                     for (int i = 0; i < stillPending.length(); i++) {
@@ -393,20 +476,15 @@ public class QuestionStore {
                         String t = q.optString("answer_token", "");
                         if (t.length() == 0) continue;
                         if (!pendingTokens.contains(t)) {
-                            if (!q.optBoolean("synced", false)) {
-                                q.put("synced", true);
-                                cacheChanged = true;
-                            }
+                            q.put("synced", true);
                         }
                     }
-                    if (cacheChanged) saveCache(ctx, cache);
+                    saveCache(ctx, cache);
                 }
             } catch (Exception e) {
                 Log.e(LOG_TAG, "flushPending: отметка synced упала", e);
             }
 
-            Log.i(LOG_TAG, "flushPending: отправлено=" + sent
-                    + ", осталось в очереди=" + stillPending.length());
             return stillPending.length() == 0;
         }
     }
@@ -415,9 +493,7 @@ public class QuestionStore {
         if (fingerprint == null || fingerprint.length() == 0) return;
         collectUnsyncedFromCache(ctx);
         flushPending(ctx, fingerprint);
-        if (getTotalWeight(ctx) < MIN_TOTAL_WEIGHT) {
-            fetchQuestionList(ctx, fingerprint);
-        }
+        fetchQuestionList(ctx, fingerprint);
     }
 
     public static void startupSyncInBackground(final Context ctx,
@@ -435,13 +511,15 @@ public class QuestionStore {
     }
 
     // ==================================================================
-    // Запись ответа
+    // Запись об ответе
     // ==================================================================
 
     public static void setAnswerFields(Context ctx, int questionId,
                                        boolean correct,
                                        int weightAfter,
-                                       String userAnswerText) {
+                                       String userAnswerText,
+                                       double answerSeconds,
+                                       boolean expired) {
         try {
             JSONArray cache = loadCache(ctx);
             for (int i = 0; i < cache.length(); i++) {
@@ -453,6 +531,8 @@ public class QuestionStore {
                     q.put("answer_correct", correct);
                     q.put("weight_after", weightAfter);
                     q.put("user_answer_text", userAnswerText == null ? "" : userAnswerText);
+                    q.put("answer_seconds", answerSeconds);
+                    q.put("expired", expired);
                     q.put("synced", false);
                     break;
                 }
@@ -482,6 +562,8 @@ public class QuestionStore {
                 if (q.has("weight_after")) {
                     item.put("weight_after", q.optInt("weight_after", DEFAULT_WEIGHT));
                 }
+                item.put("answer_seconds", q.optDouble("answer_seconds", 0.0));
+                item.put("expired", q.optBoolean("expired", false));
                 break;
             }
         } catch (Exception e) {
@@ -506,7 +588,6 @@ public class QuestionStore {
             } catch (Exception e) { }
 
             flushPending(ctx, fingerprint);
-
             if (getTotalWeight(ctx) < MIN_TOTAL_WEIGHT) {
                 fetchQuestionListInBackground(ctx, fingerprint);
             }

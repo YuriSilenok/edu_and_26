@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_ACCENT = Color.rgb(255, 159, 67);
     private static final int COLOR_GREEN = Color.rgb(76, 200, 120);
     private static final int COLOR_RED = Color.rgb(230, 80, 80);
+    private static final int COLOR_YELLOW = Color.rgb(230, 200, 80);
     private static final int COLOR_TEXT = Color.rgb(240, 240, 240);
     private static final int COLOR_SUB = Color.rgb(170, 175, 190);
     private static final int COLOR_DISABLED = Color.rgb(90, 90, 100);
@@ -61,13 +62,15 @@ public class MainActivity extends Activity {
     private int curIndex = 0;
     private boolean answering = false;
     private boolean penaltyActive = false;
+    private boolean expiredLocked = false;   // время вышло, ждём нажатия «Следующий вопрос»
+
     private TextView tvQuestion;
     private TextView tvReward;
     private TextView tvStatus;
     private TextView tvNextHint;
+    private TextView tvAnswerTimer;
     private LinearLayout answersPanel;
 
-    // HTML-вопрос
     private WebView webQuestion;
     private boolean webAnswerSent = false;
 
@@ -77,6 +80,12 @@ public class MainActivity extends Activity {
     private Button btnSubmitQuiz;
     private Button btnBonusDone;
     private Button btnParentQuiz;
+    private Button btnNextAfterTimeout;    // показывается после истечения времени
+
+    private Handler answerTimerHandler;
+    private Runnable answerTimerTask;
+    private long answerTimerStartMs = 0;
+    private boolean answerTimerExpired = false;
 
     private long unlockUntil = 0;
     private TextView tvUnlock;
@@ -186,7 +195,6 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
 
         Intent intent = null;
-
         try {
             if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi")
                     || manufacturer.contains("poco")) {
@@ -233,9 +241,7 @@ public class MainActivity extends Activity {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(intent);
                 started = true;
-            } catch (Exception ignored) {
-                started = false;
-            }
+            } catch (Exception ignored) { started = false; }
         }
 
         if (!started) {
@@ -336,7 +342,7 @@ public class MainActivity extends Activity {
         }
         if (m.contains("vivo")) {
             return "На vivo: Настройки → Батарея → Запуск в фоне. "
-                 + "Разрешите «Тренажёру» автозапуск и фоновую работу.";
+                 + "Разрешите «Тренажёру» автозапуск и работу в фоновую работу.";
         }
         if (m.contains("samsung")) {
             return "На Samsung: Настройки → Обслуживание устройства → Батарея → "
@@ -346,11 +352,8 @@ public class MainActivity extends Activity {
              + "и разрешите автозапуск и фоновую работу.";
     }
 
-    private void addPermissionRow(LinearLayout parent,
-                                  String label,
-                                  String hint,
-                                  boolean granted,
-                                  final Runnable onRequest) {
+    private void addPermissionRow(LinearLayout parent, String label, String hint,
+                                  boolean granted, final Runnable onRequest) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(8, 12, 8, 12);
@@ -461,6 +464,10 @@ public class MainActivity extends Activity {
             toast("Дождитесь окончания штрафного времени");
             return;
         }
+        if (expiredLocked) {
+            toast("Нажмите «Следующий вопрос»");
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -562,11 +569,8 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Войти", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface dialog, int which) {
                         String p = input.getText().toString();
-                        if (ParentGuard.checkPassword(MainActivity.this, p)) {
-                            action.run();
-                        } else {
-                            toast("Неверный пароль");
-                        }
+                        if (ParentGuard.checkPassword(MainActivity.this, p)) action.run();
+                        else toast("Неверный пароль");
                     }
                 })
                 .setNegativeButton("Отмена", null)
@@ -592,11 +596,20 @@ public class MainActivity extends Activity {
         }
         status.append("• Отложенных синхронизаций: ")
               .append(QuestionStore.getPendingCount(this)).append("\n");
+        status.append("• Среднее время ответа: ")
+              .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getAvgAnswerSeconds(this)))
+              .append(" сек\n");
+        status.append("• Отметка 1 (без штрафа): ")
+              .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getTimeMark1(this)))
+              .append(" сек\n");
+        status.append("• Отметка 2 (просрочено): ")
+              .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getTimeMark2(this)))
+              .append(" сек\n");
         status.append("• Сервер: ").append(Server.BASE_URL).append("\n");
         if (Server.isRunningOnMEmu()) {
-            status.append("• Обнаружен эмулятор MEmu — используются локальные адреса\n");
+            status.append("• MEmu: используются локальные адреса\n");
         }
-        TextView st = makeText(status.toString(), 16, COLOR_SUB, false);
+        TextView st = makeText(status.toString(), 15, COLOR_SUB, false);
         root.addView(st);
         root.addView(makeSpace(24));
 
@@ -679,8 +692,13 @@ public class MainActivity extends Activity {
 
         StringBuilder header = new StringBuilder();
         header.append("totalWeight=").append(totalWeight)
-              .append("  minTotalWeight=200")
-              .append("  pending=").append(pending)
+              .append("  min=200  pending=").append(pending).append("\n");
+        header.append("avg=").append(String.format(java.util.Locale.US, "%.1f",
+                QuestionStore.getAvgAnswerSeconds(this)))
+              .append("  t1=").append(String.format(java.util.Locale.US, "%.1f",
+                QuestionStore.getTimeMark1(this)))
+              .append("  t2=").append(String.format(java.util.Locale.US, "%.1f",
+                QuestionStore.getTimeMark2(this)))
               .append("\n\n");
         TextView tvHead = makeText(header.toString(), 12, COLOR_SUB, false);
         tvHead.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -735,13 +753,9 @@ public class MainActivity extends Activity {
             String wStr  = String.valueOf(q.optInt("weight", 0));
 
             String sStr;
-            if (!q.has("answer_token")) {
-                sStr = "·";
-            } else if (q.optBoolean("synced", false)) {
-                sStr = "+";
-            } else {
-                sStr = "-";
-            }
+            if (!q.has("answer_token")) sStr = "·";
+            else if (q.optBoolean("synced", false)) sStr = "+";
+            else sStr = "-";
 
             long shownAt = shown.containsKey(idStr)
                     ? shown.get(idStr)
@@ -781,49 +795,52 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void initFromServer() {
-        boolean hasFingerprint = fingerprint != null && fingerprint.length() > 0;
-
-        if (hasFingerprint) {
-            applyLocalStateAndShow();
-            if (Server.isNetworkAvailable(this)) {
-                new Thread(new Runnable() {
-                    public void run() {
-                        try {
-                            QuestionStore.startupSync(MainActivity.this, fingerprint);
-                        } catch (Exception ignored) { }
-                    }
-                }).start();
-            }
-            return;
-        }
-
         if (!Server.isNetworkAvailable(this)) {
-            showError("Первый запуск требует подключения к интернету.\n"
-                    + "Подключитесь и нажмите «Повторить».");
+            if (fingerprint == null || fingerprint.length() == 0) {
+                showError("Первый запуск требует подключения к интернету.\n"
+                        + "Подключитесь и нажмите «Повторить».");
+                return;
+            }
+            applyLocalStateAndShow();
             return;
         }
 
-        showLoading("Регистрация устройства…");
+        showLoading("Синхронизация с сервером…");
         new Thread(new Runnable() {
             public void run() {
                 try {
                     JSONObject body = new JSONObject();
                     body.put("android_id", androidId);
                     JSONObject reg = Server.post("/api/register", body);
-                    fingerprint = reg.optString("fingerprint");
+                    fingerprint = reg.optString("fingerprint", fingerprint);
                     QuestionStore.setFingerprint(MainActivity.this, fingerprint);
+
+                    double avg = reg.optDouble("avg_answer_seconds", 5.0);
+                    double t1 = reg.optDouble("time_mark_1", avg * 1.1);
+                    double t2 = reg.optDouble("time_mark_2", avg * 2.0);
+                    QuestionStore.setTimeMarks(MainActivity.this, avg, t1, t2);
+
+                    String untilIso = reg.optString("unlocked_until", "");
+                    long until = QuestionStore.toMillis(untilIso);
+                    if (until > 0) {
+                        LocalUnlock.set(MainActivity.this, until);
+                    }
 
                     runOnUiThread(new Runnable() {
                         public void run() {
                             applyLocalStateAndShow();
-                            launchBackgroundSync("first-launch");
+                            launchBackgroundSync("startup");
                         }
                     });
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            showError("Нет связи с сервером\n"
-                                    + Server.BASE_URL + "\n\n" + e.getMessage());
+                            if (fingerprint != null && fingerprint.length() > 0) {
+                                applyLocalStateAndShow();
+                            } else {
+                                showError("Нет связи с сервером\n"
+                                        + Server.BASE_URL + "\n\n" + e.getMessage());
+                            }
                         }
                     });
                 }
@@ -862,18 +879,10 @@ public class MainActivity extends Activity {
         if (fingerprint == null || fingerprint.length() == 0) return;
         if (!Server.isNetworkAvailable(this)) return;
 
-        runOnUiThread(new Runnable() {
-            public void run() {
-                Toast.makeText(MainActivity.this,
-                        "Синхронизация с сервером…", Toast.LENGTH_SHORT).show();
-            }
-        });
-
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    QuestionStore.startupSync(MainActivity.this, fingerprint);
-                } catch (Exception ignored) { }
+                try { QuestionStore.startupSync(MainActivity.this, fingerprint); }
+                catch (Exception ignored) { }
             }
         }).start();
     }
@@ -1029,13 +1038,17 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Отрисовка вопроса
+    // Отрисовка вопроса + таймер
     // ------------------------------------------------------------------
 
     private void renderQuestion() {
         permissionsScreenShowing = false;
         errorScreenShowing = false;
         stopNextQuestionCountdown();
+        stopAnswerTimer();
+
+        // Сбрасываем состояние «время вышло» при переходе к новому вопросу.
+        expiredLocked = false;
 
         JSONObject q = questions.optJSONObject(curIndex);
         if (q == null) { showError("Ошибка: вопрос не найден"); return; }
@@ -1043,9 +1056,12 @@ public class MainActivity extends Activity {
         if (!quizPanelBuilt) {
             root.removeAllViews();
             tvUnlock = makeUnlockTimerLabel();
+            tvAnswerTimer = makeText("", 20, COLOR_SUB, true);
+            tvAnswerTimer.setGravity(android.view.Gravity.CENTER);
             tvQuestion = makeText("", 44, COLOR_TEXT, true);
             tvReward = makeText("", 20, COLOR_ACCENT, true);
             tvReward.setGravity(android.view.Gravity.CENTER);
+
             answerInput = new EditText(MainActivity.this);
             answerInput.setHint("Введи ответ");
             answerInput.setTextColor(Color.WHITE);
@@ -1079,6 +1095,16 @@ public class MainActivity extends Activity {
             answersPanel.addView(makeSpace(12));
             answersPanel.addView(btnSubmitQuiz);
 
+            // Кнопка «Следующий вопрос», которая появляется после истечения
+            // времени. По умолчанию скрыта.
+            btnNextAfterTimeout = makeButton("Показать следующий вопрос");
+            btnNextAfterTimeout.setTextSize(20);
+            btnNextAfterTimeout.setVisibility(View.GONE);
+            btnNextAfterTimeout.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { goToNextAfterTimeout(); }
+            });
+            answersPanel.addView(btnNextAfterTimeout);
+
             btnBonusDone = makeButton("Готово");
             btnBonusDone.setTextSize(18);
             btnBonusDone.setBackgroundColor(COLOR_BG);
@@ -1093,7 +1119,6 @@ public class MainActivity extends Activity {
             });
 
             tvStatus = makeText(" ", 18, COLOR_SUB, false);
-
             tvNextHint = makeText("", 18, COLOR_ACCENT, true);
             tvNextHint.setGravity(android.view.Gravity.CENTER);
             tvNextHint.setVisibility(View.GONE);
@@ -1102,19 +1127,15 @@ public class MainActivity extends Activity {
 
             root.addView(tvUnlock);
             root.addView(makeSpace(8));
+            root.addView(tvAnswerTimer);
+            root.addView(makeSpace(4));
             root.addView(tvQuestion);
 
-            // WebView для HTML-вопросов создаём один раз, добавляем в root.
-            // Видимость переключается в renderQuestion.
             webQuestion = new WebView(this);
-            @SuppressLint("SetJavaScriptEnabled")
-            boolean jsOk = true;
             try {
                 webQuestion.getSettings().setJavaScriptEnabled(true);
                 webQuestion.getSettings().setDomStorageEnabled(true);
-            } catch (Exception e) {
-                jsOk = false;
-            }
+            } catch (Exception e) { }
             webQuestion.setWebViewClient(new WebViewClient());
             webQuestion.addJavascriptInterface(new QuestionBridge(), "Android");
             webQuestion.setVisibility(View.GONE);
@@ -1138,6 +1159,8 @@ public class MainActivity extends Activity {
             root.removeAllViews();
             root.addView(tvUnlock);
             root.addView(makeSpace(8));
+            root.addView(tvAnswerTimer);
+            root.addView(makeSpace(4));
             root.addView(tvQuestion);
             root.addView(webQuestion);
             root.addView(makeSpace(6));
@@ -1155,9 +1178,15 @@ public class MainActivity extends Activity {
         int minutes = questionRewardMinutes(q);
         String html = q.optString("html_content", "");
 
+        // Возвращаем нормальную видимость элементов после возможного
+        // «время вышло» на предыдущем вопросе.
+        try {
+            btnNextAfterTimeout.setVisibility(View.GONE);
+            btnSubmitQuiz.setVisibility(View.VISIBLE);
+            answerInput.setVisibility(View.VISIBLE);
+        } catch (Exception ignored) { }
+
         if (html.length() > 0) {
-            // HTML-вопрос: показываем WebView, скрываем поле ввода и кнопку
-            // «Ответить» (ответ приходит из JS).
             tvQuestion.setVisibility(View.GONE);
             webQuestion.setVisibility(View.VISIBLE);
             answerInput.setVisibility(View.GONE);
@@ -1168,12 +1197,10 @@ public class MainActivity extends Activity {
                         Server.BASE_URL + "/",
                         html, "text/html", "UTF-8", null);
             } catch (Exception e) {
-                Log.e(LOG_TAG, "renderQuestion: loadDataWithBaseURL упал", e);
                 showError("Не удалось загрузить интерактивный вопрос");
                 return;
             }
         } else {
-            // Обычный текстовый вопрос: показываем TextView и поле ввода.
             tvQuestion.setVisibility(View.VISIBLE);
             tvQuestion.setText(q.optString("text"));
             webQuestion.setVisibility(View.GONE);
@@ -1202,6 +1229,7 @@ public class MainActivity extends Activity {
         }
 
         answering = true;
+        startAnswerTimer();
 
         if (html.length() == 0) {
             answerInput.requestFocus();
@@ -1219,21 +1247,153 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Таймер ответа
+    // ------------------------------------------------------------------
+
+    private void startAnswerTimer() {
+        stopAnswerTimer();
+        answerTimerStartMs = System.currentTimeMillis();
+        answerTimerExpired = false;
+
+        final double t1 = QuestionStore.getTimeMark1(this);
+        final double t2 = QuestionStore.getTimeMark2(this);
+
+        answerTimerHandler = new Handler(Looper.getMainLooper());
+        answerTimerTask = new Runnable() {
+            @Override
+            public void run() {
+                long elapsedMs = System.currentTimeMillis() - answerTimerStartMs;
+                double elapsedSec = elapsedMs / 1000.0;
+
+                if (tvAnswerTimer != null) {
+                    String text = String.format(java.util.Locale.US, "⏱ %.1f с", elapsedSec);
+                    if (elapsedSec > t2) {
+                        tvAnswerTimer.setTextColor(COLOR_RED);
+                        text += "  (время вышло)";
+                    } else if (elapsedSec > t1) {
+                        tvAnswerTimer.setTextColor(COLOR_YELLOW);
+                    } else {
+                        tvAnswerTimer.setTextColor(COLOR_SUB);
+                    }
+                    tvAnswerTimer.setText(text);
+                }
+
+                if (!answerTimerExpired && elapsedSec > t2) {
+                    answerTimerExpired = true;
+                    onAnswerTimeExpired();
+                    return;
+                }
+
+                if (answerTimerHandler != null) {
+                    try { answerTimerHandler.postDelayed(answerTimerTask, 200); }
+                    catch (Exception ignored) { }
+                }
+            }
+        };
+        try { answerTimerHandler.post(answerTimerTask); } catch (Exception e) { }
+    }
+
+    private void stopAnswerTimer() {
+        if (answerTimerHandler != null) {
+            try { answerTimerHandler.removeCallbacksAndMessages(null); }
+            catch (Exception ignored) { }
+        }
+        answerTimerTask = null;
+    }
+
+    private double getCurrentAnswerSeconds() {
+        if (answerTimerStartMs <= 0) return 0.0;
+        long elapsedMs = System.currentTimeMillis() - answerTimerStartMs;
+        return Math.max(0.0, elapsedMs / 1000.0);
+    }
+
     /**
-     * Мост для HTML-вопросов. JS внутри WebView вызывает
-     * Android.onAnswer('строка_ответа'). Строка должна совпадать
-     * с correct_answer вопроса.
+     * Время вышло: скрываем поле ввода и кнопку «Ответить», показываем
+     * кнопку «Показать следующий вопрос». Сам ответ на сервер уходит сразу —
+     * как «просрочено», чтобы вес обновился и среднее время не поехало.
      */
+    private void onAnswerTimeExpired() {
+        if (!answering) return;
+        answering = false;
+        expiredLocked = true;
+
+        final double seconds = getCurrentAnswerSeconds();
+        final JSONObject q = questions.optJSONObject(curIndex);
+
+        // Прячем ввод и кнопку «Ответить».
+        runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    if (answerInput != null) answerInput.setVisibility(View.GONE);
+                    if (btnSubmitQuiz != null) btnSubmitQuiz.setVisibility(View.GONE);
+                    if (btnNextAfterTimeout != null) {
+                        btnNextAfterTimeout.setVisibility(View.VISIBLE);
+                    }
+                    if (tvStatus != null) {
+                        tvStatus.setTextColor(COLOR_RED);
+                        tvStatus.setText("⏰ Время вышло. Вес вопроса +1");
+                    }
+                } catch (Exception ignored) { }
+            }
+        });
+
+        // Отправляем «просрочено» на сервер в фоне. Переход к следующему
+        // вопросу произойдёт только по нажатию кнопки.
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    answerOffline(q, "", seconds, true);
+                } catch (Exception ignored) { }
+            }
+        }).start();
+    }
+
+    /**
+     * Нажатие «Показать следующий вопрос» после истечения времени.
+     */
+    private void goToNextAfterTimeout() {
+        expiredLocked = false;
+        if (btnNextAfterTimeout != null) {
+            btnNextAfterTimeout.setVisibility(View.GONE);
+        }
+
+        // Возвращаем «Ответить» и поле ввода — они понадобятся для
+        // следующего вопроса.
+        if (btnSubmitQuiz != null) btnSubmitQuiz.setVisibility(View.VISIBLE);
+        if (answerInput != null) answerInput.setVisibility(View.VISIBLE);
+
+        // Выбираем следующий вопрос и отрисовываем.
+        JSONObject next = pickOfflineQuestion();
+        if (next != null) {
+            try {
+                questions = new JSONArray();
+                questions.put(next);
+                curIndex = 0;
+                renderQuestion();
+            } catch (Exception e) {
+                showError("Ошибка перехода к следующему вопросу:\n" + e.getMessage());
+            }
+        } else {
+            if (bonusQuiz && unlockUntil > System.currentTimeMillis()) {
+                bonusQuiz = false;
+            }
+            startQuestions(false);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Отправка ответа
+    // ------------------------------------------------------------------
+
     private class QuestionBridge {
         @JavascriptInterface
         public void onAnswer(String answer) {
-            if (webAnswerSent) return;
+            if (webAnswerSent || expiredLocked) return;
             webAnswerSent = true;
             final String a = answer == null ? "" : answer;
             runOnUiThread(new Runnable() {
-                public void run() {
-                    submitAnswerFromWeb(a);
-                }
+                public void run() { submitAnswerFromWeb(a); }
             });
         }
     }
@@ -1244,14 +1404,17 @@ public class MainActivity extends Activity {
             return;
         }
         answering = false;
+        final double seconds = getCurrentAnswerSeconds();
+        stopAnswerTimer();
 
         final JSONObject q = questions.optJSONObject(curIndex);
         Log.i(LOG_TAG, "submitAnswerFromWeb: answer='" + answer
-                + "', qid=" + (q == null ? -1 : q.optInt("question_id")));
+                + "', sec=" + seconds
+                + ", qid=" + (q == null ? -1 : q.optInt("question_id")));
 
         new Thread(new Runnable() {
             public void run() {
-                JSONObject local = answerOffline(q, answer, 0);
+                JSONObject local = answerOffline(q, answer, seconds, false);
                 if (local == null) {
                     showError("Не удалось проверить ответ");
                     return;
@@ -1261,20 +1424,18 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ------------------------------------------------------------------
-    // Отправка ответа (текстовый ввод)
-    // ------------------------------------------------------------------
-
     private void submitAnswerText() {
         if (!answering || fingerprint.length() == 0) return;
         answering = false;
+        final double seconds = getCurrentAnswerSeconds();
+        stopAnswerTimer();
 
         final String text = answerInput != null ? answerInput.getText().toString().trim() : "";
         final JSONObject q = questions.optJSONObject(curIndex);
 
         new Thread(new Runnable() {
             public void run() {
-                JSONObject local = answerOffline(q, text, 0);
+                JSONObject local = answerOffline(q, text, seconds, false);
                 if (local == null) {
                     showError("Не удалось проверить ответ:\nвопрос не найден в кэше");
                     return;
@@ -1286,6 +1447,7 @@ public class MainActivity extends Activity {
 
     private void handleAnswer(final JSONObject res) {
         final boolean correct = res.optBoolean("is_correct", false);
+        final boolean expired = res.optBoolean("expired", false);
         final String correctAnswer = res.optString("correct_answer", "");
         JSONObject next = res.optJSONObject("next_question");
         if (next == null) next = pickOfflineQuestion();
@@ -1293,7 +1455,11 @@ public class MainActivity extends Activity {
         final JSONObject ar = res.optJSONObject("answer_result");
         long newUntil = LocalUnlock.get(MainActivity.this);
         if (ar != null) newUntil = QuestionStore.toMillis(ar.optString("unlocked_until", ""));
-        if (newUntil <= 0 && correct && LocalUnlock.get(MainActivity.this) > 0) newUntil = LocalUnlock.get(MainActivity.this);
+        if (newUntil <= 0 && correct && !expired
+                && LocalUnlock.get(MainActivity.this) > 0) {
+            newUntil = LocalUnlock.get(MainActivity.this);
+        }
+
         int earnedMinutes0 = 5;
         JSONObject answeredQ = questions != null ? questions.optJSONObject(curIndex) : null;
         if (ar != null && ar.has("added_minutes")) {
@@ -1302,7 +1468,10 @@ public class MainActivity extends Activity {
             earnedMinutes0 = questionRewardMinutes(answeredQ);
         }
         final int earnedMinutes = earnedMinutes0;
-        if (newUntil <= 0 && correct) newUntil = System.currentTimeMillis() + earnedMinutes * 60 * 1000L;
+
+        if (newUntil <= 0 && correct && !expired) {
+            newUntil = System.currentTimeMillis() + earnedMinutes * 60 * 1000L;
+        }
         if (newUntil > 0) {
             unlockUntil = newUntil;
             AccessState.setUnlockUntil(this, newUntil);
@@ -1314,38 +1483,45 @@ public class MainActivity extends Activity {
         }
 
         long msPause = 1000;
-        if (!correct) {
+        if (!correct && !expired) {
             int newWeight = 1;
             if (ar != null && ar.has("new_weight")) {
                 newWeight = Math.max(1, ar.optInt("new_weight", 1));
             }
             msPause = newWeight * 1000L;
         }
+        if (expired) {
+            msPause = 0;
+        }
         final long fMsPause = msPause;
 
-        runOnUiThread(new Runnable() {
-            public void run() {
-                if (correct) {
-                    tvStatus.setTextColor(COLOR_GREEN);
-                    tvStatus.setText("✅ Верно! +" + earnedMinutes + " минут");
-                    if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
-                } else {
-                    tvStatus.setTextColor(COLOR_RED);
-                    tvStatus.setText("❌ Неверно. Правильный ответ: " + correctAnswer);
+        if (!expired) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    if (correct) {
+                        tvStatus.setTextColor(COLOR_GREEN);
+                        tvStatus.setText("✅ Верно! +" + earnedMinutes + " минут");
+                        if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
+                    } else {
+                        tvStatus.setTextColor(COLOR_RED);
+                        tvStatus.setText("❌ Неверно. Правильный ответ: " + correctAnswer);
+                    }
+                    if (tvUnlock != null) updateUnlockTimerUi();
                 }
-                if (tvUnlock != null) updateUnlockTimerUi();
-            }
-        });
+            });
+        }
 
-        if (!correct) {
+        if (!correct && !expired) {
             penaltyActive = true;
             setPenaltyButtonsLocked(true);
             startNextQuestionCountdown(fMsPause);
         }
 
-        try { Thread.sleep(fMsPause); } catch (Exception e) { }
+        if (fMsPause > 0) {
+            try { Thread.sleep(fMsPause); } catch (Exception e) { }
+        }
 
-        if (!correct) {
+        if (!correct && !expired) {
             penaltyActive = false;
             setPenaltyButtonsLocked(false);
         }
@@ -1364,6 +1540,12 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 public void run() { stopNextQuestionCountdown(); }
             });
+        }
+
+        // Если время истекло — НЕ переходим к следующему вопросу здесь.
+        // Ждём нажатия кнопки «Показать следующий вопрос».
+        if (expired) {
+            return;
         }
 
         final JSONObject fNext = next;
@@ -1396,6 +1578,7 @@ public class MainActivity extends Activity {
         bonusQuiz = false;
         answering = false;
         stopNextQuestionCountdown();
+        stopAnswerTimer();
         applyAccessScreen();
     }
 
@@ -1427,7 +1610,8 @@ public class MainActivity extends Activity {
 
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
 
-    private JSONObject answerOffline(JSONObject question, String text, int seconds) {
+    private JSONObject answerOffline(JSONObject question, String text,
+                                      double seconds, boolean expired) {
         try {
             JSONArray cache = loadQuestionCache();
             int qid = question.optInt("question_id");
@@ -1439,20 +1623,21 @@ public class MainActivity extends Activity {
             if (found == null) return null;
 
             String correctAnswer = found.optString("correct_answer", "");
-            boolean correct = normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
+            boolean correct = !expired
+                    && normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
 
             int minutes = questionRewardMinutes(found);
 
             int newWeight = QuestionStore.applyAnswerToWeight(
-                    MainActivity.this, qid, correct);
+                    MainActivity.this, qid, correct, seconds, expired);
 
             QuestionStore.setAnswerFields(
-                    MainActivity.this, qid, correct, newWeight, text);
+                    MainActivity.this, qid, correct, newWeight, text, seconds, expired);
 
             QuestionStore.pushAnswerInBackground(
                     MainActivity.this, fingerprint, qid);
 
-            if (correct) {
+            if (correct && !expired) {
                 long now = System.currentTimeMillis();
                 long base = Math.max(unlockUntil,
                         Math.max(LocalUnlock.get(MainActivity.this), now));
@@ -1469,8 +1654,9 @@ public class MainActivity extends Activity {
             result.put("question_id", qid);
             result.put("is_correct", correct);
             result.put("correct_answer", correctAnswer);
+            result.put("expired", expired);
             JSONObject ar = new JSONObject();
-            ar.put("added_minutes", correct ? minutes : 0);
+            ar.put("added_minutes", (correct && !expired) ? minutes : 0);
             ar.put("new_weight", newWeight);
             result.put("answer_result", ar);
             return result;
@@ -1664,17 +1850,17 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Таймеры и служебные
+    // Служебные таймеры
     // ------------------------------------------------------------------
 
     private void startNextQuestionCountdown(final long totalMs) {
+        if (totalMs <= 0) return;
         final long startMs = System.currentTimeMillis();
 
         runOnUiThread(new Runnable() {
             public void run() {
                 if (tvNextHint == null) return;
-                long left = totalMs;
-                long s = Math.max(1, (left + 999) / 1000);
+                long s = Math.max(1, (totalMs + 999) / 1000);
                 tvNextHint.setText("⏱ Следующий вопрос через " + s + " с");
                 tvNextHint.setTextColor(COLOR_ACCENT);
                 tvNextHint.setVisibility(View.VISIBLE);
@@ -1705,7 +1891,7 @@ public class MainActivity extends Activity {
 
     private void stopNextQuestionCountdown() {
         if (countdownHandler != null) {
-            try { countdownHandler.removeCallbacksAndMessages(null); } catch (Exception e) { }
+            try { countdownHandler.removeCallbacksAndMessages(null); } catch (Exception ignored) { }
         }
         countdownTask = null;
         if (tvNextHint != null) {
@@ -1739,7 +1925,7 @@ public class MainActivity extends Activity {
             public void run() {
                 updateUnlockTimerUi();
                 if (unlockTickerHandler != null) {
-                    try { unlockTickerHandler.postDelayed(unlockTickerTask, 1000); } catch (Exception e) { }
+                    try { unlockTickerHandler.postDelayed(unlockTickerTask, 1000); } catch (Exception ignored) { }
                 }
             }
         };
@@ -1748,7 +1934,7 @@ public class MainActivity extends Activity {
 
     private void stopUnlockTicker() {
         if (unlockTickerHandler != null) {
-            try { unlockTickerHandler.removeCallbacksAndMessages(null); } catch (Exception e) { }
+            try { unlockTickerHandler.removeCallbacksAndMessages(null); } catch (Exception ignored) { }
         }
         unlockTickerTask = null;
     }
@@ -1831,6 +2017,7 @@ public class MainActivity extends Activity {
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
+        stopAnswerTimer();
         if (blocker != null) hideBlockerPanel();
         if (webQuestion != null) {
             try {
@@ -1844,6 +2031,9 @@ public class MainActivity extends Activity {
         unlockTickerTask = null;
         countdownHandler = null;
         countdownTask = null;
+        answerTimerHandler = null;
+        answerTimerTask = null;
+        tvAnswerTimer = null;
         tvQuestion = null;
         tvReward = null;
         tvStatus = null;
@@ -1862,6 +2052,7 @@ public class MainActivity extends Activity {
         btnClose = null;
         btnParentUnlocked = null;
         btnParentQuiz = null;
+        btnNextAfterTimeout = null;
         tvErrorText = null;
         btnErrorRetry = null;
         tvLoading = null;
@@ -1878,6 +2069,8 @@ public class MainActivity extends Activity {
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
+        // Таймер ответа на паузу НЕ останавливаем: ученик мог свернуть
+        // приложение, а лимит времени идёт от момента показа.
         if (blocker != null) hideBlockerPanel();
         if (webQuestion != null) {
             try { webQuestion.onPause(); } catch (Exception ignored) { }

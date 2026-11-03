@@ -1,10 +1,4 @@
-"""Игровая логика: веса, отпечатки, нормализация ответов, выбор вопроса.
-
-ВЕСА:
-  Диапазон веса — [0, 1000]. 0 означает «ученик знает вопрос назубок».
-  Клиент — источник правды: он присылает готовое значение weight_after,
-  а не «+1/−1». Сервер сохраняет его без пересчёта.
-"""
+"""Игровая логика."""
 from __future__ import annotations
 
 import datetime as dt
@@ -30,6 +24,14 @@ from .models import (
     Topic,
 )
 
+# Сколько последних ответов учитываем в среднем времени.
+AVG_WINDOW = 20
+# Значение по умолчанию для недостающих ответов.
+AVG_DEFAULT_SECONDS = 5.0
+# Множители для отметок времени.
+TIME_MARK_1 = 1.1   # среднее + 10%
+TIME_MARK_2 = 2.0   # среднее × 2
+
 
 def device_fingerprint(android_id: str) -> str:
     return hashlib.sha256((android_id or "").encode("utf-8")).hexdigest()
@@ -49,12 +51,10 @@ def normalize_math_answer(text: str) -> str:
 
 
 def success_weight(cur: int) -> int:
-    """Вес после верного ответа: −1, но не ниже WEIGHT_MIN."""
     return max(WEIGHT_MIN, int(cur or WEIGHT_DEFAULT) - 1)
 
 
 def failure_weight(cur: int) -> int:
-    """Вес после неверного ответа: +1, но не выше WEIGHT_MAX."""
     return min(WEIGHT_MAX, int(cur or WEIGHT_DEFAULT) + 1)
 
 
@@ -66,22 +66,12 @@ def iso_utc(value: Optional[dt.datetime]) -> Optional[str]:
     return value.astimezone(dt.timezone.utc).isoformat()
 
 
-# ---------------------------------------------------------------------------
-# Персональные веса
-# ---------------------------------------------------------------------------
 def device_weight(device: Device, question: Question) -> int:
-    """Текущий вес вопроса для устройства.
-
-    Если записи нет — WEIGHT_DEFAULT. Если в записи вес 0 — возвращаем 0
-    (это валидное значение, «знает назубок»).
-    """
     if device is None or device.id is None or question is None or question.id is None:
         return WEIGHT_DEFAULT
-    row = (
-        DeviceWeight.objects.filter(
-            device_id=device.id, question_id=question.id
-        ).first()
-    )
+    row = DeviceWeight.objects.filter(
+        device_id=device.id, question_id=question.id
+    ).first()
     if row is None:
         return WEIGHT_DEFAULT
     w = row.weight if row.weight is not None else WEIGHT_DEFAULT
@@ -89,21 +79,13 @@ def device_weight(device: Device, question: Question) -> int:
 
 
 def set_device_weight(device: Device, question: Question, value: int) -> int:
-    """Записать вес. Диапазон [0, 1000] — 0 допустим.
-
-    updated_at проставляется явно, потому что update_or_create не применяет
-    default к полям, которых нет в defaults.
-    """
     if device is None or question is None:
         return WEIGHT_DEFAULT
     weight = min(max(int(value), WEIGHT_MIN), WEIGHT_MAX)
     DeviceWeight.objects.update_or_create(
         device_id=device.id,
         question_id=question.id,
-        defaults={
-            "weight": weight,
-            "updated_at": client_now(),
-        },
+        defaults={"weight": weight, "updated_at": client_now()},
     )
     return weight
 
@@ -115,9 +97,6 @@ def reset_device_weights(device: Device, question: Optional[Question] = None) ->
     qs.delete()
 
 
-# ---------------------------------------------------------------------------
-# Показы вопросов
-# ---------------------------------------------------------------------------
 def record_question_show(
     device: Device, question: Question, token: str
 ) -> QuestionShow:
@@ -134,10 +113,124 @@ def cleanup_old_shows(days: int = 30) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Выбор вопроса по весам с правилом 24 часов.
-# Используется в /api/questions/start и /api/questions/answer —
-# как fallback для клиентов, которые не держат локальный кэш.
+# Среднее время ответа
 # ---------------------------------------------------------------------------
+def recompute_avg_answer_seconds(device: Device) -> float:
+    """Пересчитать среднее время ответа по 20 последним ответам.
+
+    Берём последние 20 QuestionShow с непустым answer_seconds.
+    Если таких меньше 20 — недостающие считаются как AVG_DEFAULT_SECONDS (5с).
+    Сохраняем результат в Device.avg_answer_seconds.
+    """
+    rows = (
+        QuestionShow.objects.filter(
+            device_id=device.id,
+            answer_seconds__isnull=False,
+        )
+        .order_by("-answered_at")
+        .values_list("answer_seconds", flat=True)[:AVG_WINDOW]
+    )
+    values = [float(v) for v in rows if v is not None]
+    missing = AVG_WINDOW - len(values)
+    if missing > 0:
+        values.extend([AVG_DEFAULT_SECONDS] * missing)
+    avg = sum(values) / AVG_WINDOW if values else AVG_DEFAULT_SECONDS
+    device.avg_answer_seconds = avg
+    device.save(update_fields=["avg_answer_seconds"])
+    return avg
+
+
+def get_avg_answer_seconds(device: Device) -> float:
+    if device is None:
+        return AVG_DEFAULT_SECONDS
+    v = device.avg_answer_seconds
+    if v is None or v <= 0:
+        return AVG_DEFAULT_SECONDS
+    return float(v)
+
+
+def time_marks(avg_seconds: float) -> tuple:
+    """Отметки времени: (t1, t2).
+
+    t1 = avg * 1.1 — до этой границы вес не корректируется по времени.
+    t2 = avg * 2.0 — после этой границы ответ считается просроченным.
+    """
+    t1 = max(0.1, avg_seconds * TIME_MARK_1)
+    t2 = max(t1 + 0.1, avg_seconds * TIME_MARK_2)
+    return t1, t2
+
+
+# ---------------------------------------------------------------------------
+# Применение ответа
+# ---------------------------------------------------------------------------
+def apply_answer_with_time(
+    device: Device,
+    question: Question,
+    answer_text: str,
+    answer_seconds: Optional[float],
+    expired: bool = False,
+) -> dict:
+    """Применить ответ с учётом времени.
+
+    Возвращает dict с полями:
+      is_correct, correct_answer, new_weight, added_minutes, unlocked_until,
+      time_penalty (0 / +1), expired.
+    """
+    correct = normalize_math_answer(answer_text) == normalize_math_answer(question.correct_answer)
+    cur = device_weight(device, question)
+
+    avg = get_avg_answer_seconds(device)
+    t1, t2 = time_marks(avg)
+
+    time_penalty = 0
+    if expired:
+        # Время вышло: считаем ответ неверным по времени, вес +1.
+        time_penalty = 1
+        correct = False
+    elif answer_seconds is not None:
+        if answer_seconds <= t1:
+            time_penalty = 0
+        elif answer_seconds <= t2:
+            time_penalty = 1
+        else:
+            time_penalty = 1
+            correct = False
+            expired = True
+
+    # Базовое изменение по верности: верно → −1, неверно → +1.
+    if correct:
+        minutes = max(1, cur)
+        new_val = success_weight(cur)
+    else:
+        minutes = 0
+        new_val = failure_weight(cur)
+
+    # Дополнительный +1 за медленный ответ.
+    new_val = min(WEIGHT_MAX, new_val + time_penalty)
+
+    set_device_weight(device, question, new_val)
+
+    if correct and not expired:
+        now = client_now()
+        base = (
+            device.unlocked_until
+            if device.unlocked_until and device.unlocked_until > now
+            else now
+        )
+        device.unlocked_until = base + dt.timedelta(minutes=minutes)
+        device.save(update_fields=["unlocked_until"])
+
+    return {
+        "is_correct": correct,
+        "correct_answer": question.correct_answer,
+        "new_weight": new_val,
+        "added_minutes": minutes if correct and not expired else 0,
+        "unlocked_until": iso_utc(device.unlocked_until),
+        "time_penalty": time_penalty,
+        "expired": expired,
+    }
+
+
 def pick_weighted_question(
     device: Device, topic: Optional[Topic] = None
 ) -> Optional[Question]:
@@ -159,9 +252,6 @@ def pick_weighted_question(
     weight_rows = DeviceWeight.objects.filter(
         device_id=device.id, question_id__in=q_ids
     )
-    # 0 — валидный вес. random.choices корректно обрабатывает нулевые веса
-    # (такие вопросы никогда не выбираются). Если сумма весов нулевая,
-    # random.choices выбросит ошибку — предусматриваем fallback ниже.
     wmap = {r.question_id: max(int(r.weight), WEIGHT_MIN) for r in weight_rows}
 
     def weights(qs: List[Question]) -> List[int]:
@@ -178,10 +268,8 @@ def pick_weighted_question(
         ws = weights(candidates)
         if sum(ws) > 0:
             return random.choices(candidates, weights=ws, k=1)[0]
-        # Все веса 0 — выбираем любой равновероятно.
         return random.choice(candidates)
 
-    # Fallback: правило 24ч исчерпано — штрафуем самые частые показы
     counts = {
         row["question_id"]: row["cnt"]
         for row in (
@@ -208,9 +296,6 @@ def pick_weighted_question(
     return random.choice(fallback_candidates)
 
 
-# ---------------------------------------------------------------------------
-# Хелперы для вьюх
-# ---------------------------------------------------------------------------
 def default_topic() -> Optional[Topic]:
     subj = Subject.objects.order_by("order_index").first()
     if not subj:
@@ -223,7 +308,6 @@ def default_topic() -> Optional[Topic]:
 
 
 def access_minutes(device: Device, question: Question) -> int:
-    """Сколько минут даёт верный ответ. Минимум 1, даже если вес 0."""
     if question is None:
         return 0
     return max(1, device_weight(device, question))
