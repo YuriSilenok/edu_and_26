@@ -7,20 +7,6 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/**
- * Локальный кэш вопросов и очередь отложенных синхронизаций.
- *
- * ВРЕМЯ ОТВЕТА:
- *   Клиент хранит avg_answer_seconds, time_mark_1 и time_mark_2 в
- *   SharedPreferences — они приходят с сервера в /api/register и
- *   /api/questions/list. MainActivity показывает отсчёт от нуля и
- *   подсвечивает ученику, когда он приближается к t2.
- *
- *   В item, который уходит в /api/questions/sync, кладутся:
- *     answer_seconds — сколько секунд прошло с показа до ответа (float);
- *     expired        — true, если ученик не успел за t2 (тогда сервер
- *                      не учитывает время в среднем, а вес +1).
- */
 public class QuestionStore {
 
     private static final String LOG_TAG = "QuestionStore";
@@ -51,10 +37,6 @@ public class QuestionStore {
         return ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE);
     }
 
-    // ==================================================================
-    // Времена ответа (получены с сервера)
-    // ==================================================================
-
     public static void setTimeMarks(Context ctx, double avg, double t1, double t2) {
         try {
             prefs(ctx).edit()
@@ -70,9 +52,7 @@ public class QuestionStore {
             long bits = prefs(ctx).getLong(KEY_AVG_SECONDS,
                     Double.doubleToRawLongBits(5.0));
             return Double.longBitsToDouble(bits);
-        } catch (Exception e) {
-            return 5.0;
-        }
+        } catch (Exception e) { return 5.0; }
     }
 
     public static double getTimeMark1(Context ctx) {
@@ -80,9 +60,7 @@ public class QuestionStore {
             long bits = prefs(ctx).getLong(KEY_T1,
                     Double.doubleToRawLongBits(5.5));
             return Double.longBitsToDouble(bits);
-        } catch (Exception e) {
-            return 5.5;
-        }
+        } catch (Exception e) { return 5.5; }
     }
 
     public static double getTimeMark2(Context ctx) {
@@ -90,14 +68,8 @@ public class QuestionStore {
             long bits = prefs(ctx).getLong(KEY_T2,
                     Double.doubleToRawLongBits(10.0));
             return Double.longBitsToDouble(bits);
-        } catch (Exception e) {
-            return 10.0;
-        }
+        } catch (Exception e) { return 10.0; }
     }
-
-    // ==================================================================
-    // Кэш
-    // ==================================================================
 
     public static JSONArray loadCache(Context ctx) {
         JSONArray c = sMemoryCache;
@@ -149,9 +121,7 @@ public class QuestionStore {
                         q.optInt("weight", DEFAULT_WEIGHT)));
             }
             return total;
-        } catch (Exception e) {
-            return 0;
-        }
+        } catch (Exception e) { return 0; }
     }
 
     public static int getQuestionWeight(Context ctx, int questionId) {
@@ -169,18 +139,6 @@ public class QuestionStore {
         return DEFAULT_WEIGHT;
     }
 
-    /**
-     * Пересчитать вес по правилам:
-     *   - верно и в пределах t1: −1;
-     *   - верно и между t1 и t2: −1 + 1 = 0 (вес не меняется);
-     *   - неверно: +1 (и +1, если между t1 и t2);
-     *   - просрочено: +1 независимо от верности.
-     *
-     * На клиенте мы не знаем «истинного» ответа — только correctAnswer,
-     * который пришёл с сервера. Поэтому клиент считает локально так же,
-     * как сервер, чтобы показать вес в UI до синхронизации. Сервер всё
-     * равно перезапишет вес своим weight_after.
-     */
     public static int computeWeightAfter(Context ctx, int questionId,
                                          boolean correct, double answerSeconds,
                                          boolean expired) {
@@ -225,10 +183,6 @@ public class QuestionStore {
             return DEFAULT_WEIGHT;
         }
     }
-
-    // ==================================================================
-    // Загрузка списка вопросов
-    // ==================================================================
 
     public static void fetchQuestionList(Context ctx, String fingerprint) {
         if (fingerprint == null || fingerprint.length() == 0) return;
@@ -298,10 +252,6 @@ public class QuestionStore {
         }).start();
     }
 
-    // ==================================================================
-    // Очередь отложенных запросов
-    // ==================================================================
-
     private static JSONArray loadPending(Context ctx) {
         try {
             String s = prefs(ctx).getString(KEY_PENDING, "");
@@ -367,7 +317,8 @@ public class QuestionStore {
             return "сеть/сервер: " + e.getMessage();
         }
 
-        // Обновляем локальные отметки времени из ответа.
+        // Обновляем локальные отметки времени из ответа. unlocked_until
+        // сервер больше не отдаёт.
         try {
             if (resp.has("avg_answer_seconds")) {
                 double avg = resp.optDouble("avg_answer_seconds", 5.0);
@@ -510,10 +461,6 @@ public class QuestionStore {
         }).start();
     }
 
-    // ==================================================================
-    // Запись об ответе
-    // ==================================================================
-
     public static void setAnswerFields(Context ctx, int questionId,
                                        boolean correct,
                                        int weightAfter,
@@ -611,10 +558,6 @@ public class QuestionStore {
         }).start();
     }
 
-    // ==================================================================
-    // Отпечаток
-    // ==================================================================
-
     public static String getFingerprint(Context ctx) {
         try { return prefs(ctx).getString(KEY_FINGERPRINT, ""); }
         catch (Exception e) { return ""; }
@@ -624,10 +567,6 @@ public class QuestionStore {
         try { prefs(ctx).edit().putString(KEY_FINGERPRINT, fp == null ? "" : fp).commit(); }
         catch (Exception e) { }
     }
-
-    // ==================================================================
-    // Выбор вопроса
-    // ==================================================================
 
     private static void markQuestionShown(Context ctx, int questionId) {
         try {
@@ -716,10 +655,6 @@ public class QuestionStore {
             return 0;
         }
     }
-
-    // ==================================================================
-    // Вспомогательное
-    // ==================================================================
 
     public static int rewardMinutes(Context ctx, JSONObject q) {
         if (q == null) return 0;

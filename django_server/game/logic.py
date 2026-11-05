@@ -24,13 +24,10 @@ from .models import (
     Topic,
 )
 
-# Сколько последних ответов учитываем в среднем времени.
 AVG_WINDOW = 20
-# Значение по умолчанию для недостающих ответов.
 AVG_DEFAULT_SECONDS = 5.0
-# Множители для отметок времени.
-TIME_MARK_1 = 1.1   # среднее + 10%
-TIME_MARK_2 = 2.0   # среднее × 2
+TIME_MARK_1 = 1.1
+TIME_MARK_2 = 2.0
 
 
 def device_fingerprint(android_id: str) -> str:
@@ -112,16 +109,7 @@ def cleanup_old_shows(days: int = 30) -> None:
     QuestionShow.objects.filter(shown_at__lt=cutoff).delete()
 
 
-# ---------------------------------------------------------------------------
-# Среднее время ответа
-# ---------------------------------------------------------------------------
 def recompute_avg_answer_seconds(device: Device) -> float:
-    """Пересчитать среднее время ответа по 20 последним ответам.
-
-    Берём последние 20 QuestionShow с непустым answer_seconds.
-    Если таких меньше 20 — недостающие считаются как AVG_DEFAULT_SECONDS (5с).
-    Сохраняем результат в Device.avg_answer_seconds.
-    """
     rows = (
         QuestionShow.objects.filter(
             device_id=device.id,
@@ -150,19 +138,11 @@ def get_avg_answer_seconds(device: Device) -> float:
 
 
 def time_marks(avg_seconds: float) -> tuple:
-    """Отметки времени: (t1, t2).
-
-    t1 = avg * 1.1 — до этой границы вес не корректируется по времени.
-    t2 = avg * 2.0 — после этой границы ответ считается просроченным.
-    """
     t1 = max(0.1, avg_seconds * TIME_MARK_1)
     t2 = max(t1 + 0.1, avg_seconds * TIME_MARK_2)
     return t1, t2
 
 
-# ---------------------------------------------------------------------------
-# Применение ответа
-# ---------------------------------------------------------------------------
 def apply_answer_with_time(
     device: Device,
     question: Question,
@@ -172,9 +152,8 @@ def apply_answer_with_time(
 ) -> dict:
     """Применить ответ с учётом времени.
 
-    Возвращает dict с полями:
-      is_correct, correct_answer, new_weight, added_minutes, unlocked_until,
-      time_penalty (0 / +1), expired.
+    Изменяет ТОЛЬКО вес вопроса. Таймер доступа (unlocked_until) живёт
+    исключительно на клиенте — сервер про него ничего не знает.
     """
     correct = normalize_math_answer(answer_text) == normalize_math_answer(question.correct_answer)
     cur = device_weight(device, question)
@@ -184,7 +163,6 @@ def apply_answer_with_time(
 
     time_penalty = 0
     if expired:
-        # Время вышло: считаем ответ неверным по времени, вес +1.
         time_penalty = 1
         correct = False
     elif answer_seconds is not None:
@@ -197,7 +175,6 @@ def apply_answer_with_time(
             correct = False
             expired = True
 
-    # Базовое изменение по верности: верно → −1, неверно → +1.
     if correct:
         minutes = max(1, cur)
         new_val = success_weight(cur)
@@ -205,27 +182,15 @@ def apply_answer_with_time(
         minutes = 0
         new_val = failure_weight(cur)
 
-    # Дополнительный +1 за медленный ответ.
     new_val = min(WEIGHT_MAX, new_val + time_penalty)
 
     set_device_weight(device, question, new_val)
-
-    if correct and not expired:
-        now = client_now()
-        base = (
-            device.unlocked_until
-            if device.unlocked_until and device.unlocked_until > now
-            else now
-        )
-        device.unlocked_until = base + dt.timedelta(minutes=minutes)
-        device.save(update_fields=["unlocked_until"])
 
     return {
         "is_correct": correct,
         "correct_answer": question.correct_answer,
         "new_weight": new_val,
         "added_minutes": minutes if correct and not expired else 0,
-        "unlocked_until": iso_utc(device.unlocked_until),
         "time_penalty": time_penalty,
         "expired": expired,
     }

@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private int curIndex = 0;
     private boolean answering = false;
     private boolean penaltyActive = false;
-    private boolean expiredLocked = false;   // время вышло, ждём нажатия «Следующий вопрос»
+    private boolean expiredLocked = false;
 
     private TextView tvQuestion;
     private TextView tvReward;
@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
     private Button btnSubmitQuiz;
     private Button btnBonusDone;
     private Button btnParentQuiz;
-    private Button btnNextAfterTimeout;    // показывается после истечения времени
+    private Button btnNextAfterTimeout;
 
     private Handler answerTimerHandler;
     private Runnable answerTimerTask;
@@ -128,10 +128,6 @@ public class MainActivity extends Activity {
     private static final String PREFS_OFFLINE = "offline_cache";
     private static final String PREFS_SETUP = "setup_flags";
     private static final String KEY_AUTOSTART_CONFIRMED = "autostart_confirmed";
-
-    // ------------------------------------------------------------------
-    // Экран разрешений
-    // ------------------------------------------------------------------
 
     private boolean haveAllPermissions() {
         return BlockerOverlay.canDrawOverlays(this)
@@ -342,7 +338,7 @@ public class MainActivity extends Activity {
         }
         if (m.contains("vivo")) {
             return "На vivo: Настройки → Батарея → Запуск в фоне. "
-                 + "Разрешите «Тренажёру» автозапуск и работу в фоновую работу.";
+                 + "Разрешите «Тренажёру» автозапуск и фоновую работу.";
         }
         if (m.contains("samsung")) {
             return "На Samsung: Настройки → Обслуживание устройства → Батарея → "
@@ -673,10 +669,6 @@ public class MainActivity extends Activity {
         root.addView(back);
     }
 
-    // ------------------------------------------------------------------
-    // Экран кэша
-    // ------------------------------------------------------------------
-
     private void showCacheScreen() {
         permissionsScreenShowing = false;
         root.removeAllViews();
@@ -794,6 +786,11 @@ public class MainActivity extends Activity {
     // Стартовый флоу
     // ------------------------------------------------------------------
 
+    /**
+     * При старте идём в /api/register — сервер вернёт fingerprint и
+     * метаданные времени ответа. unlocked_until сервер НЕ отдаёт: таймер
+     * доступа живёт только на клиенте.
+     */
     private void initFromServer() {
         if (!Server.isNetworkAvailable(this)) {
             if (fingerprint == null || fingerprint.length() == 0) {
@@ -819,12 +816,6 @@ public class MainActivity extends Activity {
                     double t1 = reg.optDouble("time_mark_1", avg * 1.1);
                     double t2 = reg.optDouble("time_mark_2", avg * 2.0);
                     QuestionStore.setTimeMarks(MainActivity.this, avg, t1, t2);
-
-                    String untilIso = reg.optString("unlocked_until", "");
-                    long until = QuestionStore.toMillis(untilIso);
-                    if (until > 0) {
-                        LocalUnlock.set(MainActivity.this, until);
-                    }
 
                     runOnUiThread(new Runnable() {
                         public void run() {
@@ -1037,17 +1028,12 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ------------------------------------------------------------------
-    // Отрисовка вопроса + таймер
-    // ------------------------------------------------------------------
-
     private void renderQuestion() {
         permissionsScreenShowing = false;
         errorScreenShowing = false;
         stopNextQuestionCountdown();
         stopAnswerTimer();
 
-        // Сбрасываем состояние «время вышло» при переходе к новому вопросу.
         expiredLocked = false;
 
         JSONObject q = questions.optJSONObject(curIndex);
@@ -1095,8 +1081,6 @@ public class MainActivity extends Activity {
             answersPanel.addView(makeSpace(12));
             answersPanel.addView(btnSubmitQuiz);
 
-            // Кнопка «Следующий вопрос», которая появляется после истечения
-            // времени. По умолчанию скрыта.
             btnNextAfterTimeout = makeButton("Показать следующий вопрос");
             btnNextAfterTimeout.setTextSize(20);
             btnNextAfterTimeout.setVisibility(View.GONE);
@@ -1178,8 +1162,6 @@ public class MainActivity extends Activity {
         int minutes = questionRewardMinutes(q);
         String html = q.optString("html_content", "");
 
-        // Возвращаем нормальную видимость элементов после возможного
-        // «время вышло» на предыдущем вопросе.
         try {
             btnNextAfterTimeout.setVisibility(View.GONE);
             btnSubmitQuiz.setVisibility(View.VISIBLE);
@@ -1247,10 +1229,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Таймер ответа
-    // ------------------------------------------------------------------
-
     private void startAnswerTimer() {
         stopAnswerTimer();
         answerTimerStartMs = System.currentTimeMillis();
@@ -1308,11 +1286,6 @@ public class MainActivity extends Activity {
         return Math.max(0.0, elapsedMs / 1000.0);
     }
 
-    /**
-     * Время вышло: скрываем поле ввода и кнопку «Ответить», показываем
-     * кнопку «Показать следующий вопрос». Сам ответ на сервер уходит сразу —
-     * как «просрочено», чтобы вес обновился и среднее время не поехало.
-     */
     private void onAnswerTimeExpired() {
         if (!answering) return;
         answering = false;
@@ -1321,7 +1294,6 @@ public class MainActivity extends Activity {
         final double seconds = getCurrentAnswerSeconds();
         final JSONObject q = questions.optJSONObject(curIndex);
 
-        // Прячем ввод и кнопку «Ответить».
         runOnUiThread(new Runnable() {
             public void run() {
                 try {
@@ -1338,8 +1310,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Отправляем «просрочено» на сервер в фоне. Переход к следующему
-        // вопросу произойдёт только по нажатию кнопки.
         new Thread(new Runnable() {
             public void run() {
                 try {
@@ -1349,21 +1319,14 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /**
-     * Нажатие «Показать следующий вопрос» после истечения времени.
-     */
     private void goToNextAfterTimeout() {
         expiredLocked = false;
         if (btnNextAfterTimeout != null) {
             btnNextAfterTimeout.setVisibility(View.GONE);
         }
-
-        // Возвращаем «Ответить» и поле ввода — они понадобятся для
-        // следующего вопроса.
         if (btnSubmitQuiz != null) btnSubmitQuiz.setVisibility(View.VISIBLE);
         if (answerInput != null) answerInput.setVisibility(View.VISIBLE);
 
-        // Выбираем следующий вопрос и отрисовываем.
         JSONObject next = pickOfflineQuestion();
         if (next != null) {
             try {
@@ -1381,10 +1344,6 @@ public class MainActivity extends Activity {
             startQuestions(false);
         }
     }
-
-    // ------------------------------------------------------------------
-    // Отправка ответа
-    // ------------------------------------------------------------------
 
     private class QuestionBridge {
         @JavascriptInterface
@@ -1445,6 +1404,10 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /**
+     * Начисление минут за верный ответ — только локально.
+     * Сервер про общий таймер доступа ничего не знает.
+     */
     private void handleAnswer(final JSONObject res) {
         final boolean correct = res.optBoolean("is_correct", false);
         final boolean expired = res.optBoolean("expired", false);
@@ -1453,12 +1416,6 @@ public class MainActivity extends Activity {
         if (next == null) next = pickOfflineQuestion();
 
         final JSONObject ar = res.optJSONObject("answer_result");
-        long newUntil = LocalUnlock.get(MainActivity.this);
-        if (ar != null) newUntil = QuestionStore.toMillis(ar.optString("unlocked_until", ""));
-        if (newUntil <= 0 && correct && !expired
-                && LocalUnlock.get(MainActivity.this) > 0) {
-            newUntil = LocalUnlock.get(MainActivity.this);
-        }
 
         int earnedMinutes0 = 5;
         JSONObject answeredQ = questions != null ? questions.optJSONObject(curIndex) : null;
@@ -1469,13 +1426,14 @@ public class MainActivity extends Activity {
         }
         final int earnedMinutes = earnedMinutes0;
 
-        if (newUntil <= 0 && correct && !expired) {
-            newUntil = System.currentTimeMillis() + earnedMinutes * 60 * 1000L;
-        }
-        if (newUntil > 0) {
-            unlockUntil = newUntil;
-            AccessState.setUnlockUntil(this, newUntil);
-            LocalUnlock.set(this, newUntil);
+        // Локальное продление доступа — ЕДИНСТВЕННОЕ место, где таймер растёт.
+        if (correct && !expired) {
+            long now = System.currentTimeMillis();
+            long base = Math.max(LocalUnlock.get(this), now);
+            long extended = base + earnedMinutes * 60L * 1000L;
+            LocalUnlock.set(this, extended);
+            AccessState.setUnlockUntil(this, extended);
+            unlockUntil = extended;
             startUnlockTicker();
             runOnUiThread(new Runnable() {
                 public void run() { updateUnlockTimerUi(); }
@@ -1490,9 +1448,7 @@ public class MainActivity extends Activity {
             }
             msPause = newWeight * 1000L;
         }
-        if (expired) {
-            msPause = 0;
-        }
+        if (expired) msPause = 0;
         final long fMsPause = msPause;
 
         if (!expired) {
@@ -1542,8 +1498,6 @@ public class MainActivity extends Activity {
             });
         }
 
-        // Если время истекло — НЕ переходим к следующему вопросу здесь.
-        // Ждём нажатия кнопки «Показать следующий вопрос».
         if (expired) {
             return;
         }
@@ -1610,6 +1564,15 @@ public class MainActivity extends Activity {
 
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
 
+    /**
+     * Локальная проверка ответа и учёт:
+     *   - пересчитываем вес по времени;
+     *   - записываем поля ответа;
+     *   - отправляем на сервер.
+     *
+     * НЕ начисляем минуты доступа: это делает handleAnswer в одном месте,
+     * чтобы избежать двойного начисления.
+     */
     private JSONObject answerOffline(JSONObject question, String text,
                                       double seconds, boolean expired) {
         try {
@@ -1626,8 +1589,6 @@ public class MainActivity extends Activity {
             boolean correct = !expired
                     && normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
 
-            int minutes = questionRewardMinutes(found);
-
             int newWeight = QuestionStore.applyAnswerToWeight(
                     MainActivity.this, qid, correct, seconds, expired);
 
@@ -1637,26 +1598,13 @@ public class MainActivity extends Activity {
             QuestionStore.pushAnswerInBackground(
                     MainActivity.this, fingerprint, qid);
 
-            if (correct && !expired) {
-                long now = System.currentTimeMillis();
-                long base = Math.max(unlockUntil,
-                        Math.max(LocalUnlock.get(MainActivity.this), now));
-                long extended = base + minutes * 60L * 1000L;
-                LocalUnlock.set(MainActivity.this, extended);
-                AccessState.setUnlockUntil(MainActivity.this, extended);
-                if (extended > unlockUntil) {
-                    unlockUntil = extended;
-                    startUnlockTicker();
-                }
-            }
-
             JSONObject result = new JSONObject();
             result.put("question_id", qid);
             result.put("is_correct", correct);
             result.put("correct_answer", correctAnswer);
             result.put("expired", expired);
             JSONObject ar = new JSONObject();
-            ar.put("added_minutes", (correct && !expired) ? minutes : 0);
+            ar.put("added_minutes", 0);   // начисление минут — в handleAnswer
             ar.put("new_weight", newWeight);
             result.put("answer_result", ar);
             return result;
@@ -1848,10 +1796,6 @@ public class MainActivity extends Activity {
             }
         });
     }
-
-    // ------------------------------------------------------------------
-    // Служебные таймеры
-    // ------------------------------------------------------------------
 
     private void startNextQuestionCountdown(final long totalMs) {
         if (totalMs <= 0) return;
@@ -2069,8 +2013,6 @@ public class MainActivity extends Activity {
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
-        // Таймер ответа на паузу НЕ останавливаем: ученик мог свернуть
-        // приложение, а лимит времени идёт от момента показа.
         if (blocker != null) hideBlockerPanel();
         if (webQuestion != null) {
             try { webQuestion.onPause(); } catch (Exception ignored) { }

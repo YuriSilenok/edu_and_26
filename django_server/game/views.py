@@ -19,13 +19,11 @@ from .constants import (
     client_now,
 )
 from .logic import (
-    access_minutes,
     apply_answer_with_time,
     cleanup_old_shows,
     default_topic,
     device_fingerprint,
     device_weight,
-    failure_weight,
     get_avg_answer_seconds,
     iso_utc,
     new_question_token,
@@ -34,7 +32,6 @@ from .logic import (
     recompute_avg_answer_seconds,
     record_question_show,
     set_device_weight,
-    success_weight,
     time_marks,
 )
 from .models import (
@@ -125,9 +122,9 @@ def _serialize_question(device: Device, q: Question, token: str = "") -> Dict[st
 # ---------------------------------------------------------------------------
 # POST /api/register
 #
-# Идемпотентен: если fingerprint известен — возвращаем текущее состояние
-# (avg_answer_seconds, unlocked_until). Клиент после переустановки
-# восстанавливает данные по fingerprint.
+# Сервер возвращает идентификацию устройства и метаданные времени ответа.
+# Таймер доступа (unlocked_until) сюда НЕ входит: он хранится только на
+# клиенте и не синхронизируется.
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -145,7 +142,6 @@ def api_register(request: HttpRequest) -> JsonResponse:
             name=name,
             subject_id=topic.subject_id if topic else None,
             topic_id=topic.id if topic else None,
-            unlocked_until=None,
             avg_answer_seconds=5.0,
         )
 
@@ -162,7 +158,6 @@ def api_register(request: HttpRequest) -> JsonResponse:
             "avg_answer_seconds": avg,
             "time_mark_1": t1,
             "time_mark_2": t2,
-            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
 
@@ -315,7 +310,6 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
                         "already_answered": True,
                         "next_question": next_data,
                         "answer_result": {
-                            "unlocked_until": iso_utc(dev.unlocked_until),
                             "added_minutes": 0,
                         },
                     }
@@ -360,6 +354,9 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
 
 # ---------------------------------------------------------------------------
 # POST /api/questions/sync
+#
+# Сервер меняет ТОЛЬКО вес вопроса. Таймер доступа (unlocked_until) не
+# начисляется и не отдаётся — он живёт исключительно на клиенте.
 # ---------------------------------------------------------------------------
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -376,7 +373,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
     cleanup_old_shows()
 
     results = []
-    added_minutes = 0
     recompute_needed = False
 
     with transaction.atomic():
@@ -423,9 +419,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             )
             show.save(update_fields=["answered_at", "answer_seconds"])
 
-            if result["is_correct"]:
-                added_minutes += result["added_minutes"]
-
             if not result["expired"] and answer_seconds is not None:
                 recompute_needed = True
 
@@ -453,8 +446,6 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
         {
             "applied": sum(1 for r in results if r["status"] == "applied"),
             "skipped": sum(1 for r in results if r["status"] == "skipped"),
-            "added_minutes": added_minutes,
-            "unlocked_until": iso_utc(dev.unlocked_until),
             "results": results,
             "avg_answer_seconds": avg,
             "time_mark_1": t1,
@@ -568,7 +559,6 @@ def api_state(request: HttpRequest) -> JsonResponse:
             "avg_answer_seconds": avg,
             "time_mark_1": t1,
             "time_mark_2": t2,
-            "unlocked_until": iso_utc(dev.unlocked_until),
         }
     )
 
