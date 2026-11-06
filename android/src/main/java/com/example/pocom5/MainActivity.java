@@ -782,15 +782,6 @@ public class MainActivity extends Activity {
         root.addView(back);
     }
 
-    // ------------------------------------------------------------------
-    // Стартовый флоу
-    // ------------------------------------------------------------------
-
-    /**
-     * При старте идём в /api/register — сервер вернёт fingerprint и
-     * метаданные времени ответа. unlocked_until сервер НЕ отдаёт: таймер
-     * доступа живёт только на клиенте.
-     */
     private void initFromServer() {
         if (!Server.isNetworkAvailable(this)) {
             if (fingerprint == null || fingerprint.length() == 0) {
@@ -1405,8 +1396,8 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Начисление минут за верный ответ — только локально.
-     * Сервер про общий таймер доступа ничего не знает.
+     * Начисление минут — только локально, из веса вопроса ДО его изменения.
+     * `answer_result.added_minutes` уже содержит это значение (см. answerOffline).
      */
     private void handleAnswer(final JSONObject res) {
         final boolean correct = res.optBoolean("is_correct", false);
@@ -1417,17 +1408,14 @@ public class MainActivity extends Activity {
 
         final JSONObject ar = res.optJSONObject("answer_result");
 
-        int earnedMinutes0 = 5;
-        JSONObject answeredQ = questions != null ? questions.optJSONObject(curIndex) : null;
+        // Берём значение как есть, без Math.max — иначе любой ответ даёт +1.
+        int earnedMinutes = 0;
         if (ar != null && ar.has("added_minutes")) {
-            earnedMinutes0 = Math.max(1, ar.optInt("added_minutes", 1));
-        } else if (answeredQ != null) {
-            earnedMinutes0 = questionRewardMinutes(answeredQ);
+            earnedMinutes = Math.max(0, ar.optInt("added_minutes", 0));
         }
-        final int earnedMinutes = earnedMinutes0;
 
-        // Локальное продление доступа — ЕДИНСТВЕННОЕ место, где таймер растёт.
-        if (correct && !expired) {
+        // Локальное продление доступа — единственное место, где таймер растёт.
+        if (correct && !expired && earnedMinutes > 0) {
             long now = System.currentTimeMillis();
             long base = Math.max(LocalUnlock.get(this), now);
             long extended = base + earnedMinutes * 60L * 1000L;
@@ -1452,11 +1440,12 @@ public class MainActivity extends Activity {
         final long fMsPause = msPause;
 
         if (!expired) {
+            final int fEarned = earnedMinutes;
             runOnUiThread(new Runnable() {
                 public void run() {
                     if (correct) {
                         tvStatus.setTextColor(COLOR_GREEN);
-                        tvStatus.setText("✅ Верно! +" + earnedMinutes + " минут");
+                        tvStatus.setText("✅ Верно! +" + fEarned + " минут");
                         if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
                     } else {
                         tvStatus.setTextColor(COLOR_RED);
@@ -1498,9 +1487,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        if (expired) {
-            return;
-        }
+        if (expired) return;
 
         final JSONObject fNext = next;
         runOnUiThread(new Runnable() {
@@ -1565,13 +1552,15 @@ public class MainActivity extends Activity {
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
 
     /**
-     * Локальная проверка ответа и учёт:
-     *   - пересчитываем вес по времени;
-     *   - записываем поля ответа;
-     *   - отправляем на сервер.
+     * Локальная проверка ответа.
      *
-     * НЕ начисляем минуты доступа: это делает handleAnswer в одном месте,
-     * чтобы избежать двойного начисления.
+     * Ключевое: `minutes` вычисляется из веса ДО его изменения. Для этого
+     * сохраняем старый вес в переменную, потом меняем вес, потом пишем
+     * `added_minutes = старыйВес`. `handleAnswer` читает это значение
+     * и прибавляет к локальному таймеру.
+     *
+     * Если ответ неверный или просрочен — `added_minutes = 0`, таймер
+     * не растёт.
      */
     private JSONObject answerOffline(JSONObject question, String text,
                                       double seconds, boolean expired) {
@@ -1589,6 +1578,9 @@ public class MainActivity extends Activity {
             boolean correct = !expired
                     && normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
 
+            // ВАЖНО: сохраняем вес ДО изменения — он даст количество минут.
+            int oldWeight = QuestionStore.getQuestionWeight(this, qid);
+
             int newWeight = QuestionStore.applyAnswerToWeight(
                     MainActivity.this, qid, correct, seconds, expired);
 
@@ -1598,13 +1590,15 @@ public class MainActivity extends Activity {
             QuestionStore.pushAnswerInBackground(
                     MainActivity.this, fingerprint, qid);
 
+            int minutes = (correct && !expired) ? Math.max(1, oldWeight) : 0;
+
             JSONObject result = new JSONObject();
             result.put("question_id", qid);
             result.put("is_correct", correct);
             result.put("correct_answer", correctAnswer);
             result.put("expired", expired);
             JSONObject ar = new JSONObject();
-            ar.put("added_minutes", 0);   // начисление минут — в handleAnswer
+            ar.put("added_minutes", minutes);
             ar.put("new_weight", newWeight);
             result.put("answer_result", ar);
             return result;
