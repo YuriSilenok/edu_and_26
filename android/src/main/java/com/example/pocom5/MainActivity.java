@@ -461,7 +461,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (expiredLocked) {
-            toast("Нажмите «Следующий вопрос»");
+            toast("Нажмите «Решать дальше»");
             return;
         }
         super.onBackPressed();
@@ -947,39 +947,9 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (QuestionStore.hasQuestions(this)) {
-            long nextMs = QuestionStore.earliestAvailableMs(this);
-            long now = System.currentTimeMillis();
-            if (nextMs > now) {
-                final long remain = nextMs - now;
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        Toast.makeText(MainActivity.this,
-                                "Все вопросы уже показаны за последний час.\n"
-                                        + "Следующий появится через "
-                                        + formatRemaining(remain),
-                                Toast.LENGTH_LONG).show();
-                        applyAccessScreen();
-                    }
-                });
-                return;
-            }
-        }
-
         if (bonus) applyAccessScreen();
         else showError("Нет вопросов для тренировки:\n"
                 + "кэш пуст, а сервер недоступен");
-    }
-
-    private String formatRemaining(long ms) {
-        if (ms < 0) ms = 0;
-        long totalMin = ms / 60000L;
-        long h = totalMin / 60;
-        long m = totalMin % 60;
-        if (h > 0 && m > 0) return h + " ч " + m + " мин";
-        if (h > 0) return h + " ч";
-        if (m > 0) return m + " мин";
-        return "меньше минуты";
     }
 
     private void showLoading(String msg) {
@@ -1072,7 +1042,7 @@ public class MainActivity extends Activity {
             answersPanel.addView(makeSpace(12));
             answersPanel.addView(btnSubmitQuiz);
 
-            btnNextAfterTimeout = makeButton("Показать следующий вопрос");
+            btnNextAfterTimeout = makeButton("Решать дальше");
             btnNextAfterTimeout.setTextSize(20);
             btnNextAfterTimeout.setVisibility(View.GONE);
             btnNextAfterTimeout.setOnClickListener(new View.OnClickListener() {
@@ -1284,6 +1254,15 @@ public class MainActivity extends Activity {
 
         final double seconds = getCurrentAnswerSeconds();
         final JSONObject q = questions.optJSONObject(curIndex);
+        final int qid = (q == null) ? -1 : q.optInt("question_id", -1);
+
+        // Штрафная пауза — как при неверном ответе: «новый вес» секунд.
+        int newWeight = 1;
+        if (qid > 0) {
+            newWeight = QuestionStore.computeWeightAfter(
+                    this, qid, false, seconds, true);
+        }
+        final long fMsPause = Math.max(1000L, newWeight * 1000L);
 
         runOnUiThread(new Runnable() {
             public void run() {
@@ -1291,7 +1270,7 @@ public class MainActivity extends Activity {
                     if (answerInput != null) answerInput.setVisibility(View.GONE);
                     if (btnSubmitQuiz != null) btnSubmitQuiz.setVisibility(View.GONE);
                     if (btnNextAfterTimeout != null) {
-                        btnNextAfterTimeout.setVisibility(View.VISIBLE);
+                        btnNextAfterTimeout.setVisibility(View.GONE);
                     }
                     if (tvStatus != null) {
                         tvStatus.setTextColor(COLOR_RED);
@@ -1301,11 +1280,28 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Сначала запускаем штрафной таймер, как при неверном ответе...
+        penaltyActive = true;
+        setPenaltyButtonsLocked(true);
+        startNextQuestionCountdown(fMsPause);
+
         new Thread(new Runnable() {
             public void run() {
                 try {
                     answerOffline(q, "", seconds, true);
                 } catch (Exception ignored) { }
+                try { Thread.sleep(fMsPause); } catch (Exception e) { }
+                penaltyActive = false;
+                setPenaltyButtonsLocked(false);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        stopNextQuestionCountdown();
+                        // ...а уже после неё показываем кнопку «Решать дальше».
+                        if (btnNextAfterTimeout != null) {
+                            btnNextAfterTimeout.setVisibility(View.VISIBLE);
+                        }
+                    }
+                });
             }
         }).start();
     }

@@ -329,7 +329,8 @@ def api_questions_answer(request: HttpRequest) -> JsonResponse:
         if show is not None:
             show.answered_at = _parse_answered_at(body)
             show.answer_seconds = answer_seconds if not result["expired"] else None
-            show.save(update_fields=["answered_at", "answer_seconds"])
+            show.is_correct = result["is_correct"]
+            show.save(update_fields=["answered_at", "answer_seconds", "is_correct"])
 
         if not result["expired"] and answer_seconds is not None:
             recompute_avg_answer_seconds(dev)
@@ -417,7 +418,8 @@ def api_questions_sync(request: HttpRequest) -> JsonResponse:
             show.answer_seconds = (
                 answer_seconds if (not expired and answer_seconds is not None) else None
             )
-            show.save(update_fields=["answered_at", "answer_seconds"])
+            show.is_correct = result["is_correct"]
+            show.save(update_fields=["answered_at", "answer_seconds", "is_correct"])
 
             if not result["expired"] and answer_seconds is not None:
                 recompute_needed = True

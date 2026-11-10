@@ -10,6 +10,7 @@
   выполнение JS, но не даёт доступа к родительской странице админки.
 """
 from django.contrib import admin
+from django.db.models import OuterRef, Subquery
 from django.utils.safestring import mark_safe
 
 from .models import (
@@ -179,10 +180,12 @@ class QuestionShowAdmin(admin.ModelAdmin):
         "question",
         "shown_at",
         "answered_at",
+        "is_correct",
+        "answer_seconds",
         "answer_token",
     )
     list_display_links = ("id",)
-    list_filter = ("device", "answered_at")
+    list_filter = ("device", "is_correct", "answered_at")
     search_fields = ("answer_token",)
     autocomplete_fields = ("device", "question")
     readonly_fields = ("shown_at", "answered_at")
@@ -195,7 +198,7 @@ class QuestionShowAdmin(admin.ModelAdmin):
 # ---------------------------------------------------------------------------
 @admin.register(DeviceWeight)
 class DeviceWeightAdmin(admin.ModelAdmin):
-    list_display = ("id", "device", "question", "weight", "updated_at")
+    list_display = ("id", "device", "question", "last_answer", "weight", "updated_at")
     list_display_links = ("id",)
     list_filter = ("device",)
     list_editable = ("weight",)
@@ -203,3 +206,37 @@ class DeviceWeightAdmin(admin.ModelAdmin):
     autocomplete_fields = ("device", "question")
     readonly_fields = ("updated_at",)
     ordering = ("-updated_at",)
+
+    def get_queryset(self, request):
+        # Подтягиваем верность ПОСЛЕДНЕГО отвеченного показа для каждой пары
+        # «устройство — вопрос», чтобы колонка «Последний ответ» не делала
+        # отдельный запрос на каждую строку таблицы.
+        latest_show = (
+            QuestionShow.objects.filter(
+                device_id=OuterRef("device_id"),
+                question_id=OuterRef("question_id"),
+                answered_at__isnull=False,
+            )
+            .order_by("-answered_at")
+            .values("is_correct")[:1]
+        )
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(last_show_is_correct=Subquery(latest_show))
+        )
+
+    @admin.display(description="Последний ответ")
+    def last_answer(self, obj):
+        v = getattr(obj, "last_show_is_correct", None)
+        if v is None:
+            return mark_safe("<span style='color:#8a8f98'>—</span>")
+        if v:
+            return mark_safe(
+                "<span title='Верный ответ' "
+                "style='color:#2e7d32;font-weight:700;font-size:16px'>✔</span>"
+            )
+        return mark_safe(
+            "<span title='Неверный ответ' "
+            "style='color:#c62828;font-weight:700;font-size:16px'>✖</span>"
+        )

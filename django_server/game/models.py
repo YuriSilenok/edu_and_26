@@ -122,6 +122,12 @@ class QuestionShow(models.Model):
         help_text="Сколько секунд прошло от показа до ответа. "
                   "null — просрочено (ответ не пришёл за 2×среднего).",
     )
+    is_correct = models.BooleanField(
+        null=True, blank=True,
+        verbose_name="Ответ верный",
+        help_text="Верность ответа на этот показ. "
+                  "null — ответа ещё не было или статус неизвестен.",
+    )
 
     class Meta:
         db_table = "question_shows"

@@ -22,7 +22,6 @@ public class QuestionStore {
     private static final String KEY_T1 = "time_mark_1";
     private static final String KEY_T2 = "time_mark_2";
 
-    private static final long HOUR_MS = 1L * 3600L * 1000L;
     private static final int DEFAULT_WEIGHT = 5;
     private static final int MIN_WEIGHT = 0;
     private static final int MAX_WEIGHT = 1000;
@@ -576,27 +575,10 @@ public class QuestionStore {
         } catch (Exception e) { }
     }
 
-    private static java.util.Map<String, Long> loadShownMap(Context ctx) {
-        java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
-        try {
-            String s = prefs(ctx).getString(KEY_SHOWN_IDS, "{}");
-            JSONObject o = new JSONObject(s);
-            java.util.Iterator<String> it = o.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                shown.put(k, o.optLong(k, 0));
-            }
-        } catch (Exception e) { }
-        return shown;
-    }
-
     public static JSONObject pickNext(Context ctx) {
         try {
             JSONArray cache = loadCache(ctx);
             if (cache.length() == 0) return null;
-
-            long now = System.currentTimeMillis();
-            java.util.Map<String, Long> shown = loadShownMap(ctx);
 
             java.util.List<JSONObject> candidates = new java.util.ArrayList<JSONObject>();
             java.util.List<Integer> weights = new java.util.ArrayList<Integer>();
@@ -609,10 +591,6 @@ public class QuestionStore {
                 if (qid <= 0) continue;
                 int w = q.optInt("weight", DEFAULT_WEIGHT);
                 if (w <= 0) continue;
-
-                String key = String.valueOf(qid);
-                Long last = shown.get(key);
-                if (last != null && (now - last) < HOUR_MS) continue;
 
                 candidates.add(q);
                 weights.add(w);
@@ -635,24 +613,6 @@ public class QuestionStore {
             return best;
         } catch (Exception e) {
             return null;
-        }
-    }
-
-    public static long earliestAvailableMs(Context ctx) {
-        try {
-            java.util.Map<String, Long> shown = loadShownMap(ctx);
-            if (shown.isEmpty()) return 0;
-            long min = Long.MAX_VALUE;
-            for (Long t : shown.values()) {
-                if (t == null || t <= 0) continue;
-                long ready = t + HOUR_MS;
-                if (ready < min) min = ready;
-            }
-            if (min == Long.MAX_VALUE) return 0;
-            long now = System.currentTimeMillis();
-            return min > now ? min : 0;
-        } catch (Exception e) {
-            return 0;
         }
     }
 
