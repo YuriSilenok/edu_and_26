@@ -72,6 +72,7 @@ jobs:
           path: |
             android/build/outputs/apk/release/*.apk
             android/build/outputs/apk/release/SHA256SUMS.txt
+            android/build/outputs/apk/release/output-metadata.json
           if-no-files-found: error
       - name: Publish GitHub Release
         env:
@@ -89,3 +90,38 @@ jobs:
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/android-signing.jks"
+
+  rustore:
+    name: Submit APK to RuStore
+    needs: release
+    if: vars.RUSTORE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: rustore-com-example-pocom5
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: math-trainer-*
+          merge-multiple: true
+          path: dist
+      - name: Upload and submit for moderation
+        env:
+          RUSTORE_KEY_ID: ${{ secrets.RUSTORE_KEY_ID }}
+          RUSTORE_PRIVATE_KEY: ${{ secrets.RUSTORE_PRIVATE_KEY }}
+          RUSTORE_PACKAGE_NAME: ${{ vars.RUSTORE_PACKAGE_NAME || 'com.example.pocom5' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(dist/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then echo 'Expected exactly one release APK'; exit 1; fi
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          node scripts/publish-rustore.mjs --apk "${apks[0]}" --metadata dist/output-metadata.json --notes distribution/rustore/whats-new.txt

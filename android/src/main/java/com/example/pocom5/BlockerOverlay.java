@@ -62,9 +62,9 @@ public class BlockerOverlay {
     private Handler uiHandler;
 
     // Цвета
-    private static final int COLOR_BG = Color.rgb(24, 26, 36);
-    private static final int COLOR_ACCENT = Color.rgb(255, 159, 67);
-    private static final int COLOR_SUB = Color.rgb(170, 175, 190);
+    private static final int COLOR_BG = UiStyle.BACKGROUND;
+    private static final int COLOR_ACCENT = UiStyle.BLUE;
+    private static final int COLOR_SUB = UiStyle.SECONDARY;
 
     private LinearLayout panel;
     private boolean shown = false;
@@ -212,15 +212,17 @@ public class BlockerOverlay {
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(COLOR_BG);
-        panel.setPadding(32, 48, 32, 32);
+        panel.setPadding(UiStyle.dp(context,28),UiStyle.dp(context,48),UiStyle.dp(context,28),UiStyle.dp(context,32));
+        panel.setGravity(Gravity.CENTER);
 
         // Заголовок: «Время вышло» — крупно и по центру.
         TextView title = new TextView(context);
-        title.setText("⏰ Время вышло");
-        title.setTextSize(32);
+        title.setText("Пора немного позаниматься");
+        title.setTextSize(30);
+        UiStyle.text(title,true);
         title.setTextColor(COLOR_ACCENT);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, 0, 0, 16);
+        title.setPadding(0,0,0,UiStyle.dp(context,16));
         panel.addView(title);
 
         // Поясняющий текст (без вопроса!): что нужно сделать.
@@ -229,18 +231,14 @@ public class BlockerOverlay {
         sub.setTextSize(20);
         sub.setTextColor(COLOR_SUB);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, 16, 0, 32);
+        sub.setPadding(0,UiStyle.dp(context,16),0,UiStyle.dp(context,32));
         panel.addView(sub);
 
         // Главная и единственная кнопка «Решить задачи».
         // Сначала hide() — панель исчезает сразу, потом вызываем колбэк.
         Button openAppBtn = new Button(context);
         openAppBtn.setText("Решить задачи");
-        openAppBtn.setTextSize(26);
-        openAppBtn.setTextColor(Color.WHITE);
-        openAppBtn.setBackgroundColor(COLOR_ACCENT);
-        openAppBtn.setHeight(72);
-        openAppBtn.setPadding(16, 16, 16, 16);
+        UiStyle.button(openAppBtn,false);
         openAppBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 hide();

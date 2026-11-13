@@ -17,9 +17,11 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application android:label="Тренажёр математики"
+                 android:theme="@style/AppTheme.Modern"
                  android:icon="@drawable/app_icon"
                  android:allowBackup="false">
         <activity android:name="com.example.pocom5.MainActivity"
+                  android:windowSoftInputMode="adjustResize"
                   android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
                   android:label="Тренажёр математики"
                   android:exported="true">

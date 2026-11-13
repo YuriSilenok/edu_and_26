@@ -15,7 +15,7 @@ import android.widget.RemoteViews;
  * Home-screen виджет «обратный отсчёт до блокировки».
  *
  * Размер 2×1. Показывает ТОЛЬКО таймер:
- *   - идёт отсчёт  → оранжевый, «M:SS»
+ *   - идёт отсчёт  → синий, «M:SS»
  *   - время вышло  → красный, «00:00»
  *   - доступа нет  → серый, «--:--»
  *
@@ -28,9 +28,9 @@ import android.widget.RemoteViews;
  */
 public class CountdownWidgetProvider extends AppWidgetProvider {
 
-    private static final int COLOR_ACCENT = Color.rgb(255, 159, 67);   // оранжевый
-    private static final int COLOR_RED    = Color.rgb(230, 80, 80);    // блокировка
-    private static final int COLOR_SUB    = Color.rgb(170, 175, 190);  // серый
+    private static final int COLOR_ACCENT = UiStyle.BLUE;   // синий
+    private static final int COLOR_RED    = UiStyle.ERROR;    // блокировка
+    private static final int COLOR_SUB    = UiStyle.SECONDARY;  // серый
 
     private static final String LOG_TAG = "CountdownWidget";
 
