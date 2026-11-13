@@ -1,110 +1,70 @@
-// Сборка Android-приложения "Hello, POCO M5!"
-// Используется Android Gradle Plugin (AGP) 8.7.1 + Gradle 8.10.2 + JDK 17
 plugins {
     id 'com.android.application' version '8.7.1'
 }
-
-// Репозиторий Google Maven (обязателен для AGP)
-repositories {
-    maven {
-        url = 'https://dl.google.com/dl/android/maven2/'
-    }
-    mavenCentral()
-}
-
-group = 'com.example'
-
-// ── Автоматический номер версии ──────────────────────────────────────────────
-// Версия вычисляется из git при каждой сборке:
-//   * если есть тег вида v1.2.3   → версия = "1.2.3"  (стабильный релиз);
-//   * иначе                       → версия = "0.<число коммитов>.0"  (dev-сборка).
-// К версии добавляется "+<short sha>" (metadata), отбрасываемая из versionName.
-// Принудительно задать версию можно так:
-//     ./gradlew -Pversion.override=1.2.3
-// versionCode — 10-разрядное целое (ABI-friendly): мажор*10000 + минор*100 + патч,
-// что гарантирует рост номера при каждом релизе.
+repositories { google(); mavenCentral() }
 
 def runGit = { List args ->
     try {
-        def p = (['git'] + args).execute(null, projectDir)
-        p.waitFor()
-        if (p.exitValue() == 0) return p.text.trim()
+        def process = (['git'] + args).execute(null, projectDir)
+        def output = process.text.trim()
+        process.waitFor()
+        if (process.exitValue() == 0) return output
     } catch (Exception ignored) { }
     return null
 }
-
-def gitTag  = runGit(['describe', '--tags', '--abbrev=0'])
-def gitCnt  = runGit(['rev-list', '--count', 'HEAD'])
-def gitSha  = runGit(['rev-parse', '--short=9', 'HEAD'])
-
-def baseVersion = gitTag
-    ? (gitTag.startsWith('v') ? gitTag.substring(1) : gitTag)
-    : ('0.' + (gitCnt ?: '0') + '.0')
-def fullVersion = baseVersion + (gitSha ? ('+' + gitSha) : '')
-def useVersion  = (project.findProperty('version.override') ?: fullVersion) as String
-
-version = useVersion
-
-// Часть версии без metadata ("1.2.3" из "1.2.3+abc1234") — уходит в versionName.
-def versionCore = useVersion.replaceAll(/\+.*$/, '')
-// versionCode собирается из первых трёх числовых сегментов версии.
-def vc = 1
-versionCore.split(/\./).eachWithIndex { part, i ->
-    if (i < 3) {
-        def n = (part =~ /\d+/) ? (part as int) : 0
-        vc += n * [10000, 100, 1][i]
-    }
-}
-// ext-свойства проекта: они доступны из любых блоков build.gradle.
-ext.versionCode = vc
-ext.versionCore = versionCore
+def commitCount = (runGit(['rev-list', '--count', 'HEAD']) ?: '1') as int
+def exactTag = runGit(['describe', '--tags', '--exact-match'])
+def automaticVersion = exactTag ==~ /v[0-9]+\.[0-9]+\.[0-9]+/ ? exactTag.substring(1) : "0.${commitCount}.0"
+version = (findProperty('version.override') ?: automaticVersion).toString()
+if (!(version ==~ /[0-9]+\.[0-9]+\.[0-9]+/)) throw new GradleException('Version must be MAJOR.MINOR.PATCH')
+def storePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def keyPasswordValue = System.getenv('ANDROID_KEY_PASSWORD')
+def storePasswordValue = System.getenv('ANDROID_STORE_PASSWORD')
+def keyAliasValue = System.getenv('ANDROID_KEY_ALIAS')
+def hasSigning = storePath && keyPasswordValue && storePasswordValue && keyAliasValue
 
 android {
-    // POCO M5 работает на Android 14 (Redmi), поэтому собираем
-    // под Android SDK 34 (совместимо с современными Android-устройствами)
     namespace = 'com.example.pocom5'
-
-    // AGP 8.7.1 использует целочисленные коды SDK
     compileSdk = 34
-
     defaultConfig {
-        // POCO M5 runs Android 12 (MIUI 13); minSdk 23 = Android 6.0
-        // required for install on Android 7+ devices
         applicationId = 'com.example.pocom5'
         minSdk = 23
         targetSdk = 34
-        // Версии вычисляются автоматически из git (см. блок выше).
-        versionCode = project.versionCode
-        versionName = project.versionCore
+        // Full git history is required in CI. Independent of semantic-version tags.
+        versionCode = 100000 + commitCount
+        versionName = project.version.toString()
     }
-}
-
-// ── Версия в имени APK (опционально) ────────────────────────────────────────
-// По умолчанию APK называется pocom5-hello-world-debug.apk.
-// Версионированные имена включаются флагом -Pset.apk.names=true и дают
-// файлы вида pocom5-hello-world-<versionName>-<buildType>.apk
-if (project.findProperty('set.apk.names') == 'true') {
-    android {
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    signingConfigs {
+        release {
+            if (hasSigning) {
+                storeFile file(storePath)
+                storePassword storePasswordValue
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            }
+        }
+    }
+    buildTypes {
+        release {
+            debuggable false
+            signingConfig signingConfigs.release
+        }
+    }
+    if (project.findProperty('set.apk.names') == 'true') {
         applicationVariants.all { variant ->
             variant.outputs.all { output ->
-                output.outputFileName =
-                    "pocom5-hello-world-${project.versionCore}-${variant.buildType.name}.apk"
+                output.outputFileName = "math-trainer-${project.version}-${variant.buildType.name}.apk"
             }
         }
     }
 }
-
-// ── Печать версии сборки ─────────────────────────────────────────────────────
-// Вызывается из build.bat (и удобно вручную):
-//     ./gradlew -q printVersion
-// выводит одну строку вида "1.2.3" или "0.123.0+abc1234".
-tasks.register('printVersion') {
-    doLast {
-        println project.version
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.name == 'assembleRelease' || it.name == 'packageRelease' } && !hasSigning) {
+        throw new GradleException('Release signing requires ANDROID_KEYSTORE_PATH, ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD')
     }
 }
-
-dependencies {
-    // Здесь можно добавлять зависимости, например:
-    // implementation 'com.android.support:appcompat-v4:34.0.0'
-}
+tasks.register('printVersion') { doLast { println project.version } }

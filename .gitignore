@@ -54,3 +54,7 @@ _apk_extract/
 
 # логи запуска сервера (uvicorn), снятые вручную
 /server/_server_out.txt
+# Private Android signing material
+*.jks
+*.keystore
+.signing/

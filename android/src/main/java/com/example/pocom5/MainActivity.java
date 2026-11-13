@@ -19,9 +19,6 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.KeyEvent;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -29,7 +26,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
-import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -50,8 +46,8 @@ public class MainActivity extends Activity {
     public static volatile long quietUntil = 0;
     public static volatile boolean isActivityVisible = false;
 
-    private String androidId;
-    private String fingerprint = "";
+    private volatile boolean localReady = false;
+    private volatile boolean initializing = false;
     private LinearLayout root;
 
     public static final String EXTRA_START_QUIZ = "start_quiz";
@@ -71,8 +67,6 @@ public class MainActivity extends Activity {
     private TextView tvAnswerTimer;
     private LinearLayout answersPanel;
 
-    private WebView webQuestion;
-    private boolean webAnswerSent = false;
 
     private EditText answerInput;
 
@@ -251,7 +245,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        setAutostartConfirmed();
     }
 
     private void showPermissionsScreen() {
@@ -303,6 +296,19 @@ public class MainActivity extends Activity {
                 isAutostartConfirmed(),
                 new Runnable() { public void run() { openAutostartSettings(); } });
 
+        Button confirmAutostart = makeButton("Я разрешил автозапуск и работу в фоне");
+        confirmAutostart.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                setAutostartConfirmed();
+                showPermissionsScreen();
+            }
+        });
+        content.addView(confirmAutostart);
+        content.addView(makeText("На POCO/Xiaomi дополнительно закрепите приложение замком в недавних. "
+                + "Названия пунктов зависят от версии системы. Автозапуск подтверждается вами вручную. "
+                + "После принудительной остановки Android не запустит приложение сам — откройте его снова. "
+                + "После перезагрузки разблокируйте телефон. Никакая настройка не гарантирует, что система никогда не завершит процесс.",
+                15,COLOR_SUB,false));
         content.addView(makeSpace(24));
 
         Button ok = makeButton("Продолжить");
@@ -311,7 +317,7 @@ public class MainActivity extends Activity {
                 if (!haveAllPermissions()) {
                     toast("Часть разрешений не выдана — блокировка может работать с задержкой");
                 }
-                startServerFlow();
+                startLocalFlow();
             }
         });
         content.addView(ok);
@@ -382,7 +388,7 @@ public class MainActivity extends Activity {
             if (ParentGuard.hasPassword(this) && !haveAllPermissions()) {
                 showPermissionsScreen();
             } else if (ParentGuard.hasPassword(this)) {
-                startServerFlow();
+                startLocalFlow();
             }
         }
     }
@@ -390,14 +396,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
-        androidId = Storage.getAndroidId(this);
-
-        String cachedFp = QuestionStore.getFingerprint(this);
-        if (cachedFp != null && cachedFp.length() > 0) fingerprint = cachedFp;
-        Log.i(LOG_TAG, "onCreate: fingerprint="
-                + (fingerprint.isEmpty() ? "<empty>" : fingerprint.substring(0, 8))
-                + ", BASE_URL=" + Server.BASE_URL);
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -439,10 +437,9 @@ public class MainActivity extends Activity {
         } else if (!haveAllPermissions()) {
             showPermissionsScreen();
         } else {
-            startServerFlow();
+            startLocalFlow();
         }
 
-        ensureOverlayPermission();
     }
 
     @Override
@@ -467,11 +464,29 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
 
-    private void startServerFlow() {
+    private void startLocalFlow() {
         permissionsScreenShowing = false;
+        if (initializing) return;
+        if (localReady) { applyLocalStateAndShow(); return; }
+        initializing = true;
+        showLoading("Подготовка таблицы умножения…");
         new Thread(new Runnable() {
-            public void run() { initFromServer(); }
-        }).start();
+            public void run() {
+                try {
+                    QuestionStore.initialize(MainActivity.this);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            initializing = false;
+                            localReady = true;
+                            applyLocalStateAndShow();
+                        }
+                    });
+                } catch (final Exception e) {
+                    initializing = false;
+                    showError("Не удалось открыть локальную базу: " + e.getMessage());
+                }
+            }
+        }, "local-init").start();
     }
 
     private void showParentSetup() {
@@ -516,7 +531,7 @@ public class MainActivity extends Activity {
                 ParentGuard.setPassword(MainActivity.this, p1);
                 ParentGuard.requestAdmin(MainActivity.this);
                 toast("Защита установлена. Пароль не забудьте!");
-                if (haveAllPermissions()) startServerFlow();
+                if (haveAllPermissions()) startLocalFlow();
                 else showPermissionsScreen();
             }
         });
@@ -576,6 +591,10 @@ public class MainActivity extends Activity {
 
     private void showParentalPanel() {
         permissionsScreenShowing = false;
+        onUnlockedScreen = false;
+        answering = false;
+        stopAnswerTimer();
+        stopNextQuestionCountdown();
         root.removeAllViews();
 
         TextView title = makeText("Родительский режим", 28, COLOR_ACCENT, true);
@@ -590,8 +609,7 @@ public class MainActivity extends Activity {
         if (ParentGuard.isDeviceOwner(this)) {
             status.append("• Блокировка удаления: включена\n");
         }
-        status.append("• Отложенных синхронизаций: ")
-              .append(QuestionStore.getPendingCount(this)).append("\n");
+        status.append(QuestionStore.summary(this)).append("\n");
         status.append("• Среднее время ответа: ")
               .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getAvgAnswerSeconds(this)))
               .append(" сек\n");
@@ -601,10 +619,6 @@ public class MainActivity extends Activity {
         status.append("• Отметка 2 (просрочено): ")
               .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getTimeMark2(this)))
               .append(" сек\n");
-        status.append("• Сервер: ").append(Server.BASE_URL).append("\n");
-        if (Server.isRunningOnMEmu()) {
-            status.append("• MEmu: используются локальные адреса\n");
-        }
         TextView st = makeText(status.toString(), 15, COLOR_SUB, false);
         root.addView(st);
         root.addView(makeSpace(24));
@@ -623,7 +637,23 @@ public class MainActivity extends Activity {
         root.addView(lock);
         root.addView(makeSpace(16));
 
-        Button cacheBtn = makeButton("Показать кэш вопросов");
+        if (!QuestionStore.hasQuestions(this)) {
+            root.addView(makeText("Обучение завершено! Можно сбросить ответы и начать повторение.",18,COLOR_GREEN,true));
+        }
+        Button reset = makeButton("Сбросить ответы и начать заново");
+        reset.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                confirmDialog("Сбросить прогресс?","Все веса станут равны 5, статистика ответов будет очищена. Начисленное время сохранится.",new Runnable() {
+                    public void run() {
+                        QuestionStore.reset(MainActivity.this);
+                        showParentalPanel();
+                    }
+                });
+            }
+        });
+        root.addView(reset);
+        root.addView(makeSpace(16));
+        Button cacheBtn = makeButton("Веса и аналитика вопросов");
         cacheBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showCacheScreen(); }
         });
@@ -664,170 +694,107 @@ public class MainActivity extends Activity {
 
         Button back = makeButton("Назад");
         back.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { startServerFlow(); }
+            public void onClick(View v) { startLocalFlow(); }
         });
         root.addView(back);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        while (root.getChildCount()>0) {
+            View child=root.getChildAt(0);
+            root.removeViewAt(0);
+            content.addView(child);
+        }
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(content);
+        root.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f));
     }
 
-    private void showCacheScreen() {
+    private void showCompleted() {
+        answering=false;
+        onUnlockedScreen=false;
+        permissionsScreenShowing=false;
+        stopAnswerTimer();
+        stopNextQuestionCountdown();
+        stopUnlockTicker();
+        hideBlockerPanel();
+        root.removeAllViews();
+        root.addView(makeText("Таблица умножения освоена!",28,COLOR_GREEN,true));
+        root.addView(makeText("Все вопросы имеют нулевой вес. Позовите родителя: в родительском режиме можно сбросить ответы для повторения.",18,COLOR_TEXT,false));
+        root.addView(makeParentButton());
+        Button close=makeButton("Закрыть");
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { finish(); }
+        });
+        root.addView(close);
+    }
+
+    private void showCacheScreen() { showAnalytics(0, "all"); }
+
+    private void showAnalytics(final int page, final String filter) {
         permissionsScreenShowing = false;
         root.removeAllViews();
-
-        JSONArray cache = QuestionStore.loadCache(this);
-        int size = cache == null ? 0 : cache.length();
-        int totalWeight = QuestionStore.getTotalWeight(this);
-        int pending = QuestionStore.getPendingCount(this);
-
-        TextView title = makeText("Кэш вопросов (" + size + ")", 22, COLOR_ACCENT, true);
-        root.addView(title);
-        root.addView(makeSpace(8));
-
-        StringBuilder header = new StringBuilder();
-        header.append("totalWeight=").append(totalWeight)
-              .append("  min=200  pending=").append(pending).append("\n");
-        header.append("avg=").append(String.format(java.util.Locale.US, "%.1f",
-                QuestionStore.getAvgAnswerSeconds(this)))
-              .append("  t1=").append(String.format(java.util.Locale.US, "%.1f",
-                QuestionStore.getTimeMark1(this)))
-              .append("  t2=").append(String.format(java.util.Locale.US, "%.1f",
-                QuestionStore.getTimeMark2(this)))
-              .append("\n\n");
-        TextView tvHead = makeText(header.toString(), 12, COLOR_SUB, false);
-        tvHead.setTypeface(android.graphics.Typeface.MONOSPACE);
-        root.addView(tvHead);
-
-        java.text.SimpleDateFormat fmt =
-                new java.text.SimpleDateFormat("HH:mm:ss dd.MM", java.util.Locale.getDefault());
-
-        java.util.Map<String, Long> shown = new java.util.HashMap<String, Long>();
-        try {
-            String s = getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE)
-                    .getString("shown_question_ids", "{}");
-            JSONObject o = new JSONObject(s);
-            java.util.Iterator<String> it = o.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                shown.put(k, o.optLong(k, 0));
-            }
-        } catch (Exception ignored) { }
-
-        java.util.List<JSONObject> rows = new java.util.ArrayList<JSONObject>();
-        if (cache != null) {
-            for (int i = 0; i < cache.length(); i++) {
-                JSONObject q = cache.optJSONObject(i);
-                if (q != null) rows.add(q);
-            }
+        root.addView(makeText("Таблица умножения — веса", 22, COLOR_ACCENT, true));
+        final JSONArray window = QuestionStore.selection(this);
+        int sum = 0;
+        java.util.Map<Integer, Integer> selected = new java.util.HashMap<Integer, Integer>();
+        for (int i=0; i<window.length(); i++) {
+            JSONObject q = window.optJSONObject(i);
+            int w = q.optInt("weight");
+            sum += w;
+            selected.put(q.optInt("question_id"),w);
         }
-
-        java.util.Collections.sort(rows, new java.util.Comparator<JSONObject>() {
-            @Override
-            public int compare(JSONObject a, JSONObject b) {
-                int wa = a.optInt("weight", 0);
-                int wb = b.optInt("weight", 0);
-                if (wa != wb) return Integer.compare(wb, wa);
-                int ida = a.optInt("question_id", 0);
-                int idb = b.optInt("question_id", 0);
-                return Integer.compare(ida, idb);
-            }
-        });
-
-        final String ROW_FMT    = "%5s  %4s  %2s  %-14s  %s\n";
-        final String HEADER_ROW = String.format(ROW_FMT, "id", "w", "s", "shown", "text");
-
+        root.addView(makeText("Выборка: " + window.length() + " вопросов, вес " + sum
+                + ". Вероятность = вес / вес выборки. Нулевые веса исключены.", 14, COLOR_SUB, false));
+        LinearLayout filters = new LinearLayout(this);
+        String[] keys = {"all", "active", "mastered", "window"};
+        String[] labels = {"Все", "Активные", "Освоены", "Выборка"};
+        for (int i=0; i<keys.length; i++) {
+            final String key = keys[i];
+            Button b = makeButton(labels[i]);
+            b.setTextSize(12);
+            b.setEnabled(!filter.equals(key));
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showAnalytics(0,key); }
+            });
+            filters.addView(b,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        }
+        root.addView(filters);
+        JSONArray rows = "window".equals(filter) ? window : QuestionStore.analytics(this,page,filter);
+        int count = "window".equals(filter) ? window.length() : QuestionStore.count(this,filter);
+        int start = "window".equals(filter) ? page*100 : 0;
+        int end = Math.min(rows.length(),start+100);
         StringBuilder body = new StringBuilder();
-        body.append(HEADER_ROW);
-        body.append("────────────────────────────────────────────────\n");
-
-        for (int i = 0; i < rows.size(); i++) {
-            JSONObject q = rows.get(i);
-
-            String idStr = String.valueOf(q.optInt("question_id", 0));
-            String wStr  = String.valueOf(q.optInt("weight", 0));
-
-            String sStr;
-            if (!q.has("answer_token")) sStr = "·";
-            else if (q.optBoolean("synced", false)) sStr = "+";
-            else sStr = "-";
-
-            long shownAt = shown.containsKey(idStr)
-                    ? shown.get(idStr)
-                    : q.optLong("shown_at_ms", 0);
-            String shownStr = shownAt > 0
-                    ? fmt.format(new java.util.Date(shownAt))
-                    : "—";
-
-            String text = q.optString("text", "");
-            if (q.optString("html_content", "").length() > 0) {
-                text = "[html] " + text;
-            }
-
-            body.append(String.format(ROW_FMT, idStr, wStr, sStr, shownStr, text));
+        for (int i=start; i<end; i++) {
+            JSONObject q = rows.optJSONObject(i);
+            int id = q.optInt("question_id");
+            double chance = sum>0 && selected.containsKey(id) ? selected.get(id)*100.0/sum : 0;
+            body.append(q.optString("text")).append("  вес: ").append(q.optInt("weight"))
+                .append(String.format(java.util.Locale.getDefault(),"  шанс: %.2f%%",chance))
+                .append("\nОтветов: ").append(q.optInt("attempts"))
+                .append(", верных: ").append(q.optInt("correct")).append("\n\n");
         }
-
-        TextView tvBody = makeText(body.toString(), 12, COLOR_TEXT, false);
-        tvBody.setTypeface(android.graphics.Typeface.MONOSPACE);
-
+        if (rows.length()==0) body.append("В этой группе пока нет вопросов.");
         ScrollView scroll = new ScrollView(this);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        scroll.addView(tvBody);
-        root.addView(scroll);
-
-        root.addView(makeSpace(16));
-
-        Button back = makeButton("Назад");
+        scroll.addView(makeText(body.toString(),16,COLOR_TEXT,false));
+        root.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f));
+        root.addView(makeText("Страница " + (page+1) + " / " + Math.max(1,(count+99)/100),14,COLOR_SUB,false));
+        LinearLayout nav = new LinearLayout(this);
+        Button prev = makeButton("←"); prev.setEnabled(page>0);
+        prev.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showAnalytics(page-1,filter); }
+        });
+        Button next = makeButton("→"); next.setEnabled((page+1)*100<count);
+        next.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showAnalytics(page+1,filter); }
+        });
+        nav.addView(prev,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        nav.addView(next,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        root.addView(nav);
+        Button back=makeButton("Родительский режим");
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showParentalPanel(); }
         });
         root.addView(back);
-    }
-
-    private void initFromServer() {
-        if (!Server.isNetworkAvailable(this)) {
-            if (fingerprint == null || fingerprint.length() == 0) {
-                showError("Первый запуск требует подключения к интернету.\n"
-                        + "Подключитесь и нажмите «Повторить».");
-                return;
-            }
-            applyLocalStateAndShow();
-            return;
-        }
-
-        showLoading("Синхронизация с сервером…");
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    JSONObject body = new JSONObject();
-                    body.put("android_id", androidId);
-                    JSONObject reg = Server.post("/api/register", body);
-                    fingerprint = reg.optString("fingerprint", fingerprint);
-                    QuestionStore.setFingerprint(MainActivity.this, fingerprint);
-
-                    double avg = reg.optDouble("avg_answer_seconds", 5.0);
-                    double t1 = reg.optDouble("time_mark_1", avg * 1.1);
-                    double t2 = reg.optDouble("time_mark_2", avg * 2.0);
-                    QuestionStore.setTimeMarks(MainActivity.this, avg, t1, t2);
-
-                    runOnUiThread(new Runnable() {
-                        public void run() {
-                            applyLocalStateAndShow();
-                            launchBackgroundSync("startup");
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        public void run() {
-                            if (fingerprint != null && fingerprint.length() > 0) {
-                                applyLocalStateAndShow();
-                            } else {
-                                showError("Нет связи с сервером\n"
-                                        + Server.BASE_URL + "\n\n" + e.getMessage());
-                            }
-                        }
-                    });
-                }
-            }
-        }).start();
     }
 
     private void applyLocalStateAndShow() {
@@ -839,6 +806,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyAccessScreen() {
+        if (!QuestionStore.hasQuestions(this)) { showCompleted(); return; }
         startUnlockTicker();
         if (unlockUntil > System.currentTimeMillis()) {
             showUnlocked(unlockUntil);
@@ -849,24 +817,11 @@ public class MainActivity extends Activity {
 
     private void maybeAutoStartQuiz() {
         if (!pendingQuizStart) return;
-        if (fingerprint == null || fingerprint.isEmpty()) return;
         pendingQuizStart = false;
         runOnUiThread(new Runnable() {
             @Override
             public void run() { startQuestions(false); }
         });
-    }
-
-    private void launchBackgroundSync(final String reason) {
-        if (fingerprint == null || fingerprint.length() == 0) return;
-        if (!Server.isNetworkAvailable(this)) return;
-
-        new Thread(new Runnable() {
-            public void run() {
-                try { QuestionStore.startupSync(MainActivity.this, fingerprint); }
-                catch (Exception ignored) { }
-            }
-        }).start();
     }
 
     private void showLocked() {
@@ -921,24 +876,6 @@ public class MainActivity extends Activity {
     }
 
     private void startQuestions(final boolean bonus, final boolean retried) {
-        if (QuestionStore.getTotalWeight(this) < 200
-                && !retried
-                && fingerprint != null && fingerprint.length() > 0
-                && Server.isNetworkAvailable(this)) {
-            showLoading("Загружаем вопросы…");
-            new Thread(new Runnable() {
-                public void run() {
-                    try {
-                        QuestionStore.fetchQuestionList(MainActivity.this, fingerprint);
-                    } catch (Exception ignored) { }
-                    runOnUiThread(new Runnable() {
-                        public void run() { startQuestions(bonus, true); }
-                    });
-                }
-            }).start();
-            return;
-        }
-
         JSONObject offline = pickOfflineQuestion();
         if (offline != null) {
             JSONObject wrapped = new JSONObject();
@@ -947,9 +884,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (bonus) applyAccessScreen();
-        else showError("Нет вопросов для тренировки:\n"
-                + "кэш пуст, а сервер недоступен");
+        showCompleted();
     }
 
     private void showLoading(String msg) {
@@ -1076,19 +1011,6 @@ public class MainActivity extends Activity {
             root.addView(makeSpace(4));
             root.addView(tvQuestion);
 
-            webQuestion = new WebView(this);
-            try {
-                webQuestion.getSettings().setJavaScriptEnabled(true);
-                webQuestion.getSettings().setDomStorageEnabled(true);
-            } catch (Exception e) { }
-            webQuestion.setWebViewClient(new WebViewClient());
-            webQuestion.addJavascriptInterface(new QuestionBridge(), "Android");
-            webQuestion.setVisibility(View.GONE);
-            LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-            webQuestion.setLayoutParams(webLp);
-            root.addView(webQuestion);
-
             root.addView(makeSpace(6));
             root.addView(tvReward);
             root.addView(makeSpace(12));
@@ -1107,7 +1029,6 @@ public class MainActivity extends Activity {
             root.addView(tvAnswerTimer);
             root.addView(makeSpace(4));
             root.addView(tvQuestion);
-            root.addView(webQuestion);
             root.addView(makeSpace(6));
             root.addView(tvReward);
             root.addView(makeSpace(12));
@@ -1121,7 +1042,6 @@ public class MainActivity extends Activity {
         }
 
         int minutes = questionRewardMinutes(q);
-        String html = q.optString("html_content", "");
 
         try {
             btnNextAfterTimeout.setVisibility(View.GONE);
@@ -1129,32 +1049,13 @@ public class MainActivity extends Activity {
             answerInput.setVisibility(View.VISIBLE);
         } catch (Exception ignored) { }
 
-        if (html.length() > 0) {
-            tvQuestion.setVisibility(View.GONE);
-            webQuestion.setVisibility(View.VISIBLE);
-            answerInput.setVisibility(View.GONE);
-            btnSubmitQuiz.setVisibility(View.GONE);
-            webAnswerSent = false;
-            try {
-                webQuestion.loadDataWithBaseURL(
-                        Server.BASE_URL + "/",
-                        html, "text/html", "UTF-8", null);
-            } catch (Exception e) {
-                showError("Не удалось загрузить интерактивный вопрос");
-                return;
-            }
-        } else {
-            tvQuestion.setVisibility(View.VISIBLE);
-            tvQuestion.setText(q.optString("text"));
-            webQuestion.setVisibility(View.GONE);
-            try { webQuestion.loadUrl("about:blank"); } catch (Exception ignored) { }
-            answerInput.setVisibility(View.VISIBLE);
-            btnSubmitQuiz.setVisibility(View.VISIBLE);
-        }
+        tvQuestion.setText(q.optString("text"));
+        answerInput.setVisibility(View.VISIBLE);
+        btnSubmitQuiz.setVisibility(View.VISIBLE);
 
         tvReward.setText("+ " + minutes + " мин за верный ответ");
         updateUnlockTimerUi();
-        if (answerInput != null && html.length() == 0) answerInput.setText("");
+        if (answerInput != null) answerInput.setText("");
         if (tvStatus != null) {
             tvStatus.setText("");
             tvStatus.setTextColor(COLOR_SUB);
@@ -1174,7 +1075,7 @@ public class MainActivity extends Activity {
         answering = true;
         startAnswerTimer();
 
-        if (html.length() == 0) {
+        {
             answerInput.requestFocus();
             answerInput.post(new Runnable() {
                 public void run() {
@@ -1192,7 +1093,7 @@ public class MainActivity extends Activity {
 
     private void startAnswerTimer() {
         stopAnswerTimer();
-        answerTimerStartMs = System.currentTimeMillis();
+        answerTimerStartMs = android.os.SystemClock.elapsedRealtime();
         answerTimerExpired = false;
 
         final double t1 = QuestionStore.getTimeMark1(this);
@@ -1202,7 +1103,7 @@ public class MainActivity extends Activity {
         answerTimerTask = new Runnable() {
             @Override
             public void run() {
-                long elapsedMs = System.currentTimeMillis() - answerTimerStartMs;
+                long elapsedMs = android.os.SystemClock.elapsedRealtime() - answerTimerStartMs;
                 double elapsedSec = elapsedMs / 1000.0;
 
                 if (tvAnswerTimer != null) {
@@ -1243,7 +1144,7 @@ public class MainActivity extends Activity {
 
     private double getCurrentAnswerSeconds() {
         if (answerTimerStartMs <= 0) return 0.0;
-        long elapsedMs = System.currentTimeMillis() - answerTimerStartMs;
+        long elapsedMs = android.os.SystemClock.elapsedRealtime() - answerTimerStartMs;
         return Math.max(0.0, elapsedMs / 1000.0);
     }
 
@@ -1332,46 +1233,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private class QuestionBridge {
-        @JavascriptInterface
-        public void onAnswer(String answer) {
-            if (webAnswerSent || expiredLocked) return;
-            webAnswerSent = true;
-            final String a = answer == null ? "" : answer;
-            runOnUiThread(new Runnable() {
-                public void run() { submitAnswerFromWeb(a); }
-            });
-        }
-    }
-
-    private void submitAnswerFromWeb(final String answer) {
-        if (!answering || fingerprint.length() == 0) {
-            webAnswerSent = false;
-            return;
-        }
-        answering = false;
-        final double seconds = getCurrentAnswerSeconds();
-        stopAnswerTimer();
-
-        final JSONObject q = questions.optJSONObject(curIndex);
-        Log.i(LOG_TAG, "submitAnswerFromWeb: answer='" + answer
-                + "', sec=" + seconds
-                + ", qid=" + (q == null ? -1 : q.optInt("question_id")));
-
-        new Thread(new Runnable() {
-            public void run() {
-                JSONObject local = answerOffline(q, answer, seconds, false);
-                if (local == null) {
-                    showError("Не удалось проверить ответ");
-                    return;
-                }
-                handleAnswer(local);
-            }
-        }).start();
-    }
-
     private void submitAnswerText() {
-        if (!answering || fingerprint.length() == 0) return;
+        if (!answering) return;
         answering = false;
         final double seconds = getCurrentAnswerSeconds();
         stopAnswerTimer();
@@ -1383,7 +1246,7 @@ public class MainActivity extends Activity {
             public void run() {
                 JSONObject local = answerOffline(q, text, seconds, false);
                 if (local == null) {
-                    showError("Не удалось проверить ответ:\nвопрос не найден в кэше");
+                    showError("Не удалось проверить ответ:\nвопрос не найден в локальной базе");
                     return;
                 }
                 handleAnswer(local);
@@ -1529,77 +1392,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private JSONArray loadQuestionCache() { return QuestionStore.loadCache(this); }
-
-    private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(this, q); }
-
-    private String normalizeMathAnswer(String text) {
-        String t = (text == null ? "" : text).trim();
-        if (t.length() == 0) return "";
-        try {
-            double num = Double.parseDouble(t.replace(",", "."));
-            if (num == Math.floor(num) && !Double.isInfinite(num)) return String.valueOf((long) num);
-            return String.valueOf(num);
-        } catch (Exception e) {
-            return t.toLowerCase();
-        }
-    }
-
+    private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(this,q); }
     private JSONObject pickOfflineQuestion() { return QuestionStore.pickNext(this); }
-
-    /**
-     * Локальная проверка ответа.
-     *
-     * Ключевое: `minutes` вычисляется из веса ДО его изменения. Для этого
-     * сохраняем старый вес в переменную, потом меняем вес, потом пишем
-     * `added_minutes = старыйВес`. `handleAnswer` читает это значение
-     * и прибавляет к локальному таймеру.
-     *
-     * Если ответ неверный или просрочен — `added_minutes = 0`, таймер
-     * не растёт.
-     */
-    private JSONObject answerOffline(JSONObject question, String text,
-                                      double seconds, boolean expired) {
+    private JSONObject answerOffline(JSONObject question,String text,double seconds,boolean expired) {
         try {
-            JSONArray cache = loadQuestionCache();
-            int qid = question.optInt("question_id");
-            JSONObject found = null;
-            for (int i = 0; i < cache.length(); i++) {
-                JSONObject q = cache.optJSONObject(i);
-                if (q.optInt("question_id") == qid) { found = q; break; }
-            }
-            if (found == null) return null;
-
-            String correctAnswer = found.optString("correct_answer", "");
-            boolean correct = !expired
-                    && normalizeMathAnswer(text).equals(normalizeMathAnswer(correctAnswer));
-
-            // ВАЖНО: сохраняем вес ДО изменения — он даст количество минут.
-            int oldWeight = QuestionStore.getQuestionWeight(this, qid);
-
-            int newWeight = QuestionStore.applyAnswerToWeight(
-                    MainActivity.this, qid, correct, seconds, expired);
-
-            QuestionStore.setAnswerFields(
-                    MainActivity.this, qid, correct, newWeight, text, seconds, expired);
-
-            QuestionStore.pushAnswerInBackground(
-                    MainActivity.this, fingerprint, qid);
-
-            int minutes = (correct && !expired) ? Math.max(1, oldWeight) : 0;
-
-            JSONObject result = new JSONObject();
-            result.put("question_id", qid);
-            result.put("is_correct", correct);
-            result.put("correct_answer", correctAnswer);
-            result.put("expired", expired);
-            JSONObject ar = new JSONObject();
-            ar.put("added_minutes", minutes);
-            ar.put("new_weight", newWeight);
-            result.put("answer_result", ar);
-            return result;
+            return QuestionStore.recordAnswer(this,question.optInt("question_id"),text,seconds,expired);
         } catch (Exception e) {
-            Log.e(LOG_TAG, "answerOffline: упал", e);
+            Log.e(LOG_TAG,"Local answer failed",e);
             return null;
         }
     }
@@ -1677,9 +1476,7 @@ public class MainActivity extends Activity {
                     btnErrorRetry = makeButton("Повторить");
                     btnErrorRetry.setOnClickListener(new View.OnClickListener() {
                         public void onClick(View v) {
-                            new Thread(new Runnable() {
-                                public void run() { initFromServer(); }
-                            }).start();
+                            startLocalFlow();
                         }
                     });
                     root.addView(tvErrorText);
@@ -1789,7 +1586,7 @@ public class MainActivity extends Activity {
 
     private void startNextQuestionCountdown(final long totalMs) {
         if (totalMs <= 0) return;
-        final long startMs = System.currentTimeMillis();
+        final long startMs = android.os.SystemClock.elapsedRealtime();
 
         runOnUiThread(new Runnable() {
             public void run() {
@@ -1805,7 +1602,7 @@ public class MainActivity extends Activity {
         countdownTask = new Runnable() {
             @Override
             public void run() {
-                long elapsed = System.currentTimeMillis() - startMs;
+                long elapsed = android.os.SystemClock.elapsedRealtime() - startMs;
                 long left = totalMs - elapsed;
                 if (left <= 0) {
                     if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
@@ -1926,15 +1723,9 @@ public class MainActivity extends Activity {
 
     private void showBlockerPanel() {
         if (blockerActive) return;
-        if (fingerprint.length() == 0) { ReminderNotifier.show(this); return; }
+        if (!localReady || !QuestionStore.hasQuestions(this)) return;
         JSONObject q = QuestionStore.pickNext(this);
-        if (q == null) {
-            try {
-                JSONArray cache = QuestionStore.loadCache(this);
-                if (cache.length() > 0) q = cache.optJSONObject(0);
-            } catch (Exception e) { }
-        }
-        if (q == null) { ReminderNotifier.show(this); return; }
+        if (q == null) return;
         final String questionText = q.optString("text", "");
         blocker.show(questionText);
         blockerActive = true;
@@ -1953,14 +1744,6 @@ public class MainActivity extends Activity {
         stopNextQuestionCountdown();
         stopAnswerTimer();
         if (blocker != null) hideBlockerPanel();
-        if (webQuestion != null) {
-            try {
-                webQuestion.removeJavascriptInterface("Android");
-                webQuestion.loadUrl("about:blank");
-                webQuestion.destroy();
-            } catch (Exception ignored) { }
-            webQuestion = null;
-        }
         unlockTickerHandler = null;
         unlockTickerTask = null;
         countdownHandler = null;
@@ -2004,27 +1787,17 @@ public class MainActivity extends Activity {
         stopUnlockTicker();
         stopNextQuestionCountdown();
         if (blocker != null) hideBlockerPanel();
-        if (webQuestion != null) {
-            try { webQuestion.onPause(); } catch (Exception ignored) { }
-        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         isActivityVisible = true;
-        if (fingerprint == null || fingerprint.length() == 0) {
-            String fp = QuestionStore.getFingerprint(this);
-            if (fp != null && fp.length() > 0) fingerprint = fp;
-        }
-        MonitorService.start(this);
+        if (localReady && ParentGuard.hasPassword(this)) MonitorService.start(this);
         if (permissionsScreenShowing) showPermissionsScreen();
-        if (fingerprint.length() > 0) startUnlockTicker();
+        if (localReady) startUnlockTicker();
         if (!pendingQuizStart) {
             maybeShowBlockerOnResume();
-        }
-        if (webQuestion != null) {
-            try { webQuestion.onResume(); } catch (Exception ignored) { }
         }
     }
 }

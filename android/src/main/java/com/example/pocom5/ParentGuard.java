@@ -45,7 +45,7 @@ public class ParentGuard {
             intent.putExtra(
                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
                     "Активируйте «Тренажёр математики» как администратора устройства. "
-                            + "Эта защита не даст удалить приложение без пароля.");
+                            + "Это усложнит случайное удаление. Обычного администратора можно отключить в системных настройках.");
             activity.startActivity(intent);
         } catch (Exception e) {
             e.printStackTrace();

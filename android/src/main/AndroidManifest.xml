@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Разрешение на доступ в сеть. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- Доступ к состоянию сети (ConnectivityManager.getActiveNetworkInfo). -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
     <!-- «Мешающая» панель поверх всех окон (полноэкранный оверлей). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -24,7 +18,7 @@
 
     <application android:label="Тренажёр математики"
                  android:icon="@drawable/app_icon"
-                 android:usesCleartextTraffic="true">
+                 android:allowBackup="false">
         <activity android:name="com.example.pocom5.MainActivity"
                   android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
                   android:label="Тренажёр математики"
@@ -57,6 +51,7 @@
                   android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

@@ -10,7 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.net.ConnectivityManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,11 +26,7 @@ import android.os.PowerManager;
  * «Окно тишины» (MainActivity.quietUntil) — общий статический флаг, который
  * ставится, когда пользователь нажал на оверлее «Решать задачи».
  *
- * СИНХРОНИЗАЦИЯ:
- *   Ответы отправляются сразу после ответа ученика (MainActivity.answerOffline
- *   → QuestionStore.pushAnswerInBackground). Если отправить не удалось, item
- *   попадает в очередь отложенных запросов. При появлении сети сервис делает
- *   одну попытку вытолкнуть очередь (QuestionStore.flushPending).
+ * Все вопросы и прогресс хранятся локально в SQLite.
  */
 public class MonitorService extends Service {
 
@@ -73,14 +68,16 @@ public class MonitorService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        setup();
+        if (!ParentGuard.hasPassword(this)) { stopSelf(); return START_NOT_STICKY; }
         startForegroundWithNotification();
+        if (handler == null) setup();
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         teardown();
+        super.onDestroy();
     }
 
     private void setup() {
@@ -168,24 +165,6 @@ public class MonitorService extends Service {
                         checkOnce();
                         scheduleNextCheck();
                         resumeWidgetTick();
-                    } else if (ConnectivityManager.CONNECTIVITY_ACTION.equals(action)) {
-                        // Сеть появилась — есть шанс, что накопились
-                        // отложенные ответы. Пробуем вытолкнуть очередь
-                        // в фоне, не блокируя сервис.
-                        try {
-                            final String fp = QuestionStore.getFingerprint(
-                                    MonitorService.this);
-                            if (fp != null && fp.length() > 0) {
-                                new Thread(new Runnable() {
-                                    public void run() {
-                                        try {
-                                            QuestionStore.flushPending(
-                                                    getApplicationContext(), fp);
-                                        } catch (Exception ignored) { }
-                                    }
-                                }).start();
-                            }
-                        } catch (Exception ignored) { }
                     }
                 }
             };
@@ -193,7 +172,6 @@ public class MonitorService extends Service {
             filter.addAction(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_USER_PRESENT);
-            filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
             registerReceiver(systemReceiver, filter);
         } catch (Exception e) { }
 
@@ -216,6 +194,7 @@ public class MonitorService extends Service {
             } else {
                 delay = CHECK_INTERVAL_MS;
             }
+            handler.removeCallbacks(checkTask);
             handler.postDelayed(checkTask, delay);
         } catch (Exception e) { }
     }
@@ -310,12 +289,11 @@ public class MonitorService extends Service {
             long until = AccessState.getUnlockUntil(this);
             long now = System.currentTimeMillis();
 
-            if (until > 0 && now >= until) {
-                if (!QuestionStore.hasQuestions(this)) {
-                    ReminderNotifier.show(this);
-                    try { overlay.hide(); } catch (Exception e) { }
-                    return;
-                }
+            if (!ParentGuard.hasPassword(this) || !QuestionStore.hasQuestions(this)) {
+                overlay.hide();
+                return;
+            }
+            if (now >= until) {
                 if (BlockerOverlay.canDrawOverlays(this)) {
                     try {
                         overlay.show("");
