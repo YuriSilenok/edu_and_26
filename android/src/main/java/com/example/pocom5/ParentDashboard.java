@@ -1,0 +1,253 @@
+package com.example.pocom5;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Parent workspace: learning progress first, device administration in a separate tab. */
+final class ParentDashboard {
+    interface Actions {
+        void leave(); void permissions(); void password(); void weights(); void lock(); void disable();
+        String protectionStatus(); void profileSaved(boolean onboarding);
+    }
+    private final Activity host;
+    private final LinearLayout root;
+    private final Actions actions;
+    private final ExecutorService reader=Executors.newSingleThreadExecutor();
+    private LinearLayout content;
+    private String tab="Обзор";
+    private int period=7, page=0, generation=0;
+    private boolean closed=false, onboarding=false;
+
+    ParentDashboard(Activity host,LinearLayout root,Actions actions) {
+        this.host=host;this.root=root;this.actions=actions;
+    }
+    void open(boolean onboarding) {
+        this.onboarding=onboarding;
+        if(onboarding) tab="Занятия";
+        render();
+    }
+    void close() { closed=true;generation++;reader.shutdownNow(); }
+    boolean back() {
+        if(onboarding) return true;
+        if(!"Обзор".equals(tab)) { tab="Обзор";render();return true; }
+        return false;
+    }
+    private int dp(int n) { return UiStyle.dp(host,n); }
+    private LinearLayout column() {
+        LinearLayout view=new LinearLayout(host);view.setOrientation(LinearLayout.VERTICAL);return view;
+    }
+    private TextView text(String value,int size,int color,boolean bold) {
+        TextView view=new TextView(host);view.setText(value);view.setTextSize(size);view.setTextColor(color);
+        UiStyle.text(view,bold);return view;
+    }
+    private void gap(LinearLayout target,int height) {
+        View gap=new View(host);target.addView(gap,new LinearLayout.LayoutParams(1,dp(height)));
+    }
+    private LinearLayout card(String title) {
+        LinearLayout card=column();UiStyle.card(card);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(14);
+        content.addView(card,params);
+        if(title!=null) card.addView(text(title,19,UiStyle.TEXT,true));
+        return card;
+    }
+    private Button button(LinearLayout target,String title,boolean secondary,final Runnable action) {
+        Button button=new Button(host);button.setText(title);UiStyle.button(button,secondary);
+        button.setOnClickListener(v->action.run());target.addView(button);return button;
+    }
+    private String percent(long correct,long answers) {
+        return answers==0 ? "—" : String.format(Locale.getDefault(),"%.0f%%",correct*100.0/answers);
+    }
+    private String date(long value) { return new SimpleDateFormat("d MMM yyyy",Locale.getDefault()).format(new Date(value)); }
+    private void render() {
+        if(closed) return;
+        final int ticket=++generation;
+        root.removeAllViews();
+        root.addView(text(onboarding ? "Настроим занятия" : "Родителям",28,UiStyle.TEXT,true));
+        root.addView(text(onboarding ? "Выберите возраст и объём тренировки" :
+                ChildProfile.configured(host) ? "Ребёнку "+ChildProfile.age(host)+" лет · Умножение до "+ChildProfile.range(host) : "Выберите возраст во вкладке «Занятия»",14,UiStyle.SECONDARY,false));
+        ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);
+        content=column();scroll.addView(content);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(!onboarding) {
+            LinearLayout navigation=new LinearLayout(host);
+            for(String name:new String[]{"Обзор","Занятия","История","Настройки"}) {
+                Button item=new Button(host);item.setText(name);UiStyle.button(item,true);item.setTextSize(11);
+                item.setPadding(dp(2),dp(10),dp(2),dp(10));
+                if(name.equals(tab)) { item.setBackground(UiStyle.surface(host,UiStyle.PALE_BLUE,UiStyle.BLUE,14));item.setTypeface(null,Typeface.BOLD); }
+                item.setOnClickListener(v->{tab=name;page=0;render();});
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.setMargins(dp(2),dp(6),dp(2),0);
+                navigation.addView(item,params);
+            }
+            root.addView(navigation);
+            button(root,"Вернуться к ребёнку",true,()->actions.leave());
+        }
+        if("Занятия".equals(tab)) { lessons();return; }
+        if("Настройки".equals(tab)) { settings();return; }
+        if("Обзор".equals(tab)) periods();
+        final LinearLayout target=content;
+        final TextView loading=text("Загружаем прогресс…",16,UiStyle.SECONDARY,false);target.addView(loading);
+        final int requestedPeriod=period, requestedPage=page;
+        final String requestedTab=tab;
+        reader.submit(()->{
+            try {
+                JSONObject stats=QuestionStore.progress(host,requestedPeriod);
+                JSONArray rows="Обзор".equals(requestedTab) ? QuestionStore.difficult(host) : QuestionStore.history(host,requestedPage);
+                JSONArray days="История".equals(requestedTab) ? QuestionStore.days(host,14) : new JSONArray();
+                host.runOnUiThread(()->{
+                    if(closed || ticket!=generation || host.isFinishing()) return;
+                    target.removeView(loading);
+                    if("Обзор".equals(requestedTab)) overview(stats,rows);else history(stats,rows,days);
+                });
+            } catch(Exception e) {
+                android.util.Log.e("ParentDashboard","Cannot read progress",e);
+                host.runOnUiThread(()->{
+                    if(!closed && ticket==generation) {loading.setText("Не удалось загрузить статистику. Откройте раздел ещё раз.");}
+                });
+            }
+        });
+    }
+    private void periods() {
+        LinearLayout row=new LinearLayout(host);
+        int[] values={7,30,0};String[] labels={"7 дней","30 дней","Всё время"};
+        for(int i=0;i<values.length;i++) {
+            final int value=values[i];Button item=new Button(host);item.setText(labels[i]);UiStyle.button(item,true);item.setTextSize(13);
+            item.setEnabled(period!=value);item.setOnClickListener(v->{period=value;render();});
+            row.addView(item,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        content.addView(row);gap(content,12);
+    }
+    private void overview(JSONObject stats,JSONArray difficult) {
+        int total=stats.optInt("total"),mastered=stats.optInt("mastered"),seen=stats.optInt("seen");
+        LinearLayout mastery=card("Освоение выбранной программы");
+        mastery.addView(text(mastered+" из "+total+" примеров",27,UiStyle.BLUE,true));
+        ProgressBar progress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(Math.max(1,total));progress.setProgress(mastered);
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(UiStyle.BLUE));
+        mastery.addView(progress,new LinearLayout.LayoutParams(-1,dp(12)));
+        gap(mastery,8);
+        mastery.addView(text("В работе: "+Math.max(0,seen-mastered)+" · Ещё не решались: "+Math.max(0,total-seen),14,UiStyle.SECONDARY,false));
+        mastery.addView(text("Освоен = вес достиг нуля. Процент верных ответов показан отдельно.",13,UiStyle.SECONDARY,false));
+        if(mastered==total) {
+            button(mastery,"Выбрать следующий диапазон или повторение",false,()->{tab="Занятия";render();});
+        }
+        int answers=stats.optInt("period_answers"),correct=stats.optInt("period_correct");
+        LinearLayout recent=card(period==0 ? "Результаты за историю наблюдений" : "Результаты за "+period+" дней");
+        recent.addView(text(percent(correct,answers)+" верных ответов",26,UiStyle.BLUE,true));
+        recent.addView(text("Ответов: "+answers+" · Верных: "+correct+" · Ошибок и просрочек: "+(answers-correct),15,UiStyle.TEXT,false));
+        recent.addView(text("Активных дней: "+stats.optInt("active_days")+" · Освоено за период: "+stats.optInt("new_mastered"),15,UiStyle.TEXT,false));
+        recent.addView(text(answers==0 ? "Пока нет ответов за этот период. Начните с короткой тренировки." :
+                String.format(Locale.getDefault(),"Средний ответ: %.1f с · Начислено доступа: %d мин",stats.optDouble("period_seconds"),stats.optInt("minutes")),14,UiStyle.SECONDARY,false));
+        LinearLayout all=card("Весь накопленный результат");
+        all.addView(text("Ответов: "+stats.optLong("attempts")+" · Верных: "+percent(stats.optLong("correct"),stats.optLong("attempts")),17,UiStyle.TEXT,true));
+        all.addView(text("Ранее накопленные счётчики сохранены. Подробная история ведётся с "+date(stats.optLong("history_started"))+"; прежние ответы по дням восстановить нельзя.",13,UiStyle.SECONDARY,false));
+        LinearLayout harder=card("На что обратить внимание");
+        if(difficult.length()==0) harder.addView(text("Пока нет примеров для повторения. Они появятся после первых ответов.",15,UiStyle.SECONDARY,false));
+        for(int i=0;i<difficult.length();i++) {
+            JSONObject q=difficult.optJSONObject(i);
+            harder.addView(text(q.optString("text")+"   ·   вес "+q.optInt("weight"),18,UiStyle.TEXT,true));
+            harder.addView(text("Верно "+q.optInt("correct")+" из "+q.optInt("attempts")+". Чем выше вес, тем чаще пример возвращается в текущей выборке.",13,UiStyle.SECONDARY,false));
+        }
+        button(harder,"Все примеры и веса",true,()->actions.weights());
+    }
+    private void lessons() {
+        LinearLayout profile=card("Возраст ребёнка");
+        Spinner age=new Spinner(host);
+        String[] ages=new String[15];for(int i=0;i<15;i++) ages[i]=(i+3)+" лет";
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,ages);
+        age.setAdapter(adapter);age.setSelection(ChildProfile.age(host)-3);profile.addView(age);
+        profile.addView(text("Возраст помогает рекомендовать сложность. Дату рождения и имя вводить не нужно.",14,UiStyle.SECONDARY,false));
+        LinearLayout module=card("Математика · Таблица умножения");
+        module.addView(text("Выберите диапазон. Ребёнок решает самостоятельно, приложение проверяет ответы без интернета.",15,UiStyle.SECONDARY,false));
+        RadioGroup ranges=new RadioGroup(host);
+        int[] values={10,20,100};String[] names={"До 10 — основная таблица · 121 пример","До 20 — следующий шаг · 441 пример","До 100 — расширенная практика · 10 201 пример"};
+        for(int i=0;i<values.length;i++) {
+            RadioButton option=new RadioButton(host);option.setId(values[i]);option.setText(names[i]);option.setTextColor(UiStyle.TEXT);
+            option.setTextSize(15);option.setMinHeight(dp(56));ranges.addView(option);
+        }
+        ranges.check(ChildProfile.range(host));module.addView(ranges);
+        TextView recommendation=text("",14,UiStyle.BLUE,false);module.addView(recommendation);
+        age.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id) {
+                int years=position+3;
+                recommendation.setText(years<7 ? "Для этого возраста умножение может быть преждевременным: выбирайте его, только если ребёнок уже понимает счёт и сложение." :
+                    "Ориентир для старта: до "+ChildProfile.recommendedRange(years)+". Выбирайте по навыкам, возраст не ограничивает доступ.");
+            }
+        });
+        button(module,"Подобрать диапазон по возрасту",true,()->ranges.check(ChildProfile.recommendedRange(age.getSelectedItemPosition()+3)));
+        module.addView(text("Смена диапазона сохраняет все веса и историю. Задания вне выбранного диапазона временно не участвуют в тренировке.",13,UiStyle.SECONDARY,false));
+        button(content,onboarding ? "Сохранить и продолжить" : "Сохранить программу",false,()->{
+            ChildProfile.save(host,age.getSelectedItemPosition()+3,ranges.getCheckedRadioButtonId());
+            actions.profileSaved(onboarding);
+            if(!onboarding) {tab="Обзор";render();}
+        });
+        LinearLayout audio=card("Озвучивание включено в приложение");
+        audio.addView(text("В занятии есть кнопки «Послушать пример» и «Как отвечать». Записи уже на устройстве: голосовые пакеты, интернет и микрофон не нужны. Прослушивание не расходует время ответа.",15,UiStyle.SECONDARY,false));
+    }
+    private void history(JSONObject stats,JSONArray rows,JSONArray days) {
+        LinearLayout chart=card("Активность за последние 14 дней");
+        java.util.Map<String,JSONObject> byDate=new java.util.HashMap<>();int maximum=1;
+        for(int i=0;i<days.length();i++) {JSONObject item=days.optJSONObject(i);byDate.put(item.optString("day"),item);maximum=Math.max(maximum,item.optInt("answers"));}
+        java.util.Calendar day=java.util.Calendar.getInstance();day.add(java.util.Calendar.DATE,-13);
+        SimpleDateFormat key=new SimpleDateFormat("yyyy-MM-dd",Locale.US),label=new SimpleDateFormat("dd.MM",Locale.getDefault());
+        for(int i=0;i<14;i++) {
+            JSONObject item=byDate.get(key.format(day.getTime()));int answers=item==null ? 0 : item.optInt("answers");
+            LinearLayout row=new LinearLayout(host);row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView date=text(label.format(day.getTime()),12,UiStyle.SECONDARY,false);row.addView(date,new LinearLayout.LayoutParams(dp(48),-2));
+            ProgressBar bar=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(maximum);bar.setProgress(answers);
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(UiStyle.BLUE));
+            row.addView(bar,new LinearLayout.LayoutParams(0,dp(10),1));
+            TextView count=text("  "+answers,12,UiStyle.TEXT,false);row.addView(count,new LinearLayout.LayoutParams(dp(52),-2));chart.addView(row);
+            day.add(java.util.Calendar.DATE,1);
+        }
+        chart.addView(text("Числа справа — ответы за день. История началась "+date(stats.optLong("history_started"))+". Даты до её начала не означают пропуск занятий.",12,UiStyle.SECONDARY,false));
+        LinearLayout recent=card("Последние ответы · страница "+(page+1));
+        if(rows.length()==0) recent.addView(text("Ответов пока нет.",15,UiStyle.SECONDARY,false));
+        SimpleDateFormat time=new SimpleDateFormat("dd.MM HH:mm",Locale.getDefault());
+        for(int i=0;i<rows.length();i++) {
+            JSONObject item=rows.optJSONObject(i);
+            recent.addView(text(item.optInt("a")+" × "+item.optInt("b")+"   "+(item.optBoolean("expired") ? "Время вышло" : item.optBoolean("correct") ? "Верно" : "Ошибка"),17,item.optBoolean("correct") ? UiStyle.SUCCESS : UiStyle.ERROR,true));
+            recent.addView(text(time.format(new Date(item.optLong("time")))+String.format(Locale.getDefault()," · %.1f с · вес %d → %d",item.optDouble("seconds"),item.optInt("before"),item.optInt("after")),13,UiStyle.SECONDARY,false));
+        }
+        Button previous=button(recent,"Более новые",true,()->{page--;render();});previous.setEnabled(page>0);
+        Button next=button(recent,"Более ранние",true,()->{page++;render();});next.setEnabled((page+1)*30<QuestionStore.progress(host,0).optInt("period_answers"));
+    }
+    private void settings() {
+        LinearLayout protection=card("Работа приложения");
+        protection.addView(text(actions.protectionStatus(),15,UiStyle.SECONDARY,false));
+        button(protection,"Разрешения и фоновая работа",true,()->actions.permissions());
+        LinearLayout security=card("Доступ родителя");
+        button(security,"Изменить пароль",true,()->actions.password());
+        button(security,"Заблокировать экран телефона",true,()->actions.lock());
+        LinearLayout data=card("Управление данными");
+        data.addView(text("Сброс относится ко всей таблице 0–100, а не только к текущему диапазону. Он удалит историю и вернёт веса к 5. Начисленное время доступа сохранится.",14,UiStyle.SECONDARY,false));
+        Button reset=button(data,"Сбросить весь прогресс",true,()->new AlertDialog.Builder(host).setTitle("Удалить историю и начать заново?")
+            .setMessage("Будут очищены результаты всех примеров. Отменить сброс нельзя.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Сбросить",(dialog,which)->{
+                QuestionStore.reset(host);tab="Обзор";page=0;render();
+            }).show());reset.setTextColor(UiStyle.ERROR);
+        LinearLayout removal=card("Отключение защиты");
+        removal.addView(text("После отключения защиты приложение можно удалить штатными средствами Android.",14,UiStyle.SECONDARY,false));
+        Button disable=button(removal,"Снять защиту",true,()->actions.disable());disable.setTextColor(UiStyle.ERROR);
+    }
+}

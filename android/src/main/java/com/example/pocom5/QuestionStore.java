@@ -20,7 +20,7 @@ public final class QuestionStore {
     private static final class Helper extends SQLiteOpenHelper {
         private final Context context;
         Helper(Context context) {
-            super(context, "multiplication.db", null, 1);
+            super(context, "multiplication.db", null, 2);
             this.context = context;
             setWriteAheadLoggingEnabled(true);
         }
@@ -41,6 +41,7 @@ public final class QuestionStore {
                 if (max == 100) insert(db, id++, 100, 100);
             }
             migrateLegacyWeights(db);
+            createHistory(db);
         }
         private void insert(SQLiteDatabase db, int id, int a, int b) {
             db.execSQL("INSERT INTO questions(id,a,b) VALUES(?,?,?)", new Object[]{id,a,b});
@@ -67,8 +68,16 @@ public final class QuestionStore {
                 android.util.Log.w("QuestionStore", "Unreadable legacy cache; using local curriculum", e);
             }
         }
+        private void createHistory(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE answer_history (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER NOT NULL, "
+                + "answered_at INTEGER NOT NULL, day TEXT NOT NULL, correct INTEGER NOT NULL, expired INTEGER NOT NULL, "
+                + "seconds REAL NOT NULL, weight_before INTEGER NOT NULL, weight_after INTEGER NOT NULL, minutes INTEGER NOT NULL)");
+            db.execSQL("CREATE INDEX history_time ON answer_history(answered_at)");
+            db.execSQL("CREATE TABLE history_metadata (started_at INTEGER NOT NULL)");
+            db.execSQL("INSERT INTO history_metadata VALUES(?)",new Object[]{System.currentTimeMillis()});
+        }
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            throw new IllegalStateException("Missing database migration");
+            if (oldVersion<2) createHistory(db);
         }
     }
     public static void initialize(Context context) {
@@ -81,14 +90,18 @@ public final class QuestionStore {
         try {
             int a = c.getInt(c.getColumnIndexOrThrow("a")), b = c.getInt(c.getColumnIndexOrThrow("b"));
             return new JSONObject().put("question_id", c.getInt(c.getColumnIndexOrThrow("id")))
-                .put("text", a + " × " + b + " = ?").put("correct_answer", String.valueOf(a*b))
+                .put("a",a).put("b",b).put("text", a + " × " + b + " = ?").put("correct_answer", String.valueOf(a*b))
                 .put("weight", c.getInt(c.getColumnIndexOrThrow("weight")))
                 .put("attempts", c.getInt(c.getColumnIndexOrThrow("attempts")))
                 .put("correct", c.getInt(c.getColumnIndexOrThrow("correct")));
         } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
     }
+    private static String scope(Context context) {
+        int range=ChildProfile.range(context);
+        return "a<="+range+" AND b<="+range;
+    }
     public static boolean hasQuestions(Context context) {
-        try (Cursor c = db(context).rawQuery("SELECT id FROM questions INDEXED BY active_questions WHERE weight > 0 ORDER BY id LIMIT 1", null)) {
+        try (Cursor c = db(context).rawQuery("SELECT id FROM questions INDEXED BY active_questions WHERE weight > 0 AND id<="+((ChildProfile.range(context)+1)*(ChildProfile.range(context)+1))+" AND "+scope(context)+" ORDER BY id LIMIT 1", null)) {
             return c.moveToFirst();
         }
     }
@@ -96,7 +109,7 @@ public final class QuestionStore {
     public static JSONArray selection(Context context) {
         JSONArray result = new JSONArray();
         int total = 0;
-        try (Cursor c = db(context).rawQuery("SELECT * FROM questions INDEXED BY active_questions WHERE weight > 0 ORDER BY id LIMIT 200", null)) {
+        try (Cursor c = db(context).rawQuery("SELECT * FROM questions INDEXED BY active_questions WHERE weight > 0 AND id<="+((ChildProfile.range(context)+1)*(ChildProfile.range(context)+1))+" AND "+scope(context)+" ORDER BY id LIMIT 200", null)) {
             while (c.moveToNext()) {
                 JSONObject q = question(c);
                 result.put(q);
@@ -167,6 +180,10 @@ public final class QuestionStore {
             int weight = nextWeight(old,correct,seconds,expired,t1,t2);
             database.execSQL("UPDATE questions SET weight=?, attempts=attempts+1, correct=correct+?, answered_at=? WHERE id=?",
                 new Object[]{weight,correct ? 1 : 0,System.currentTimeMillis(),id});
+            long answeredAt=System.currentTimeMillis();
+            String day=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(new java.util.Date(answeredAt));
+            database.execSQL("INSERT INTO answer_history(question_id,answered_at,day,correct,expired,seconds,weight_before,weight_after,minutes) VALUES(?,?,?,?,?,?,?,?,?)",
+                new Object[]{id,answeredAt,day,correct ? 1 : 0,expired ? 1 : 0,seconds,old,weight,correct ? Math.max(1,old) : 0});
             database.execSQL("INSERT INTO recent_answers(seconds) VALUES(?)",new Object[]{seconds});
             database.execSQL("DELETE FROM recent_answers WHERE id NOT IN (SELECT id FROM recent_answers ORDER BY id DESC LIMIT 20)");
             JSONObject result = new JSONObject().put("question_id",id).put("is_correct",correct)
@@ -197,13 +214,13 @@ public final class QuestionStore {
     public static JSONArray analytics(Context context,int page,String filter) {
         JSONArray result=new JSONArray();
         try (Cursor c=db(context).rawQuery("SELECT * FROM questions WHERE " + where(filter)
-            + " ORDER BY id LIMIT 100 OFFSET ?",new String[]{""+(page*100)})) {
+            + " AND "+scope(context)+" ORDER BY id LIMIT 100 OFFSET ?",new String[]{""+(page*100)})) {
             while(c.moveToNext()) result.put(question(c));
         }
         return result;
     }
     public static int count(Context context,String filter) {
-        try(Cursor c=db(context).rawQuery("SELECT COUNT(*) FROM questions WHERE " + where(filter),null)) {
+        try(Cursor c=db(context).rawQuery("SELECT COUNT(*) FROM questions WHERE " + where(filter)+" AND "+scope(context),null)) {
             c.moveToFirst(); return c.getInt(0);
         }
     }
@@ -213,7 +230,68 @@ public final class QuestionStore {
         try {
             database.execSQL("UPDATE questions SET weight=5, attempts=0, correct=0, shown_at=0, answered_at=0");
             database.delete("recent_answers",null,null);
+            database.delete("answer_history",null,null);
+            database.execSQL("UPDATE history_metadata SET started_at=?",new Object[]{System.currentTimeMillis()});
             database.setTransactionSuccessful();
         } finally { database.endTransaction(); }
     }
+    public static JSONObject progress(Context context,int days) {
+        JSONObject result=new JSONObject();
+        SQLiteDatabase database=db(context);
+        try (Cursor c=database.rawQuery("SELECT COUNT(*),COALESCE(SUM(weight=0),0),COALESCE(SUM(attempts>0 OR weight!=5),0),"
+            +"COALESCE(SUM(attempts),0),COALESCE(SUM(correct),0) FROM questions WHERE "+scope(context),null)) {
+            c.moveToFirst();
+            result.put("total",c.getInt(0)).put("mastered",c.getInt(1)).put("seen",c.getInt(2))
+                .put("attempts",c.getLong(3)).put("correct",c.getLong(4));
+        } catch(org.json.JSONException e) { throw new IllegalStateException(e); }
+        java.util.Calendar start=java.util.Calendar.getInstance();
+        start.set(java.util.Calendar.HOUR_OF_DAY,0);start.set(java.util.Calendar.MINUTE,0);
+        start.set(java.util.Calendar.SECOND,0);start.set(java.util.Calendar.MILLISECOND,0);
+        start.add(java.util.Calendar.DATE,-Math.max(0,days-1));
+        long since=days==0 ? 0 : start.getTimeInMillis();
+        String historyScope=" FROM answer_history h JOIN questions q ON q.id=h.question_id WHERE h.answered_at>=? AND "+scope(context);
+        try(Cursor c=database.rawQuery("SELECT COUNT(*),COALESCE(SUM(h.correct),0),COALESCE(AVG(h.seconds),0),"
+            +"COUNT(DISTINCT h.day),COALESCE(SUM(h.minutes),0),COALESCE(SUM(h.weight_after=0 AND h.weight_before>0),0)"+historyScope,new String[]{""+since})) {
+            c.moveToFirst();
+            result.put("period_answers",c.getInt(0)).put("period_correct",c.getInt(1)).put("period_seconds",c.getDouble(2))
+                .put("active_days",c.getInt(3)).put("minutes",c.getInt(4)).put("new_mastered",c.getInt(5));
+            try(Cursor first=database.rawQuery("SELECT started_at FROM history_metadata LIMIT 1",null)) {
+                first.moveToFirst();result.put("history_started",first.getLong(0));
+            }
+        } catch(org.json.JSONException e) { throw new IllegalStateException(e); }
+        return result;
+    }
+    public static JSONArray difficult(Context context) {
+        JSONArray result=new JSONArray();
+        try(Cursor c=db(context).rawQuery("SELECT * FROM questions WHERE weight>0 AND attempts>0 AND "+scope(context)
+            +" ORDER BY weight DESC,(attempts-correct) DESC,id LIMIT 5",null)) {
+            while(c.moveToNext()) result.put(question(c));
+        }
+        return result;
+    }
+    public static JSONArray days(Context context,int days) {
+        JSONArray result=new JSONArray();
+        java.util.Calendar start=java.util.Calendar.getInstance();
+        start.add(java.util.Calendar.DATE,-(days-1));
+        String first=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(start.getTime());
+        try(Cursor c=db(context).rawQuery("SELECT h.day,COUNT(*),SUM(h.correct),SUM(h.weight_after=0 AND h.weight_before>0) "
+            +"FROM answer_history h JOIN questions q ON q.id=h.question_id WHERE h.day>=? AND "+scope(context)
+            +" GROUP BY h.day ORDER BY h.day",new String[]{first})) {
+            while(c.moveToNext()) result.put(new JSONObject().put("day",c.getString(0)).put("answers",c.getInt(1))
+                .put("correct",c.getInt(2)).put("mastered",c.getInt(3)));
+        } catch(org.json.JSONException e) { throw new IllegalStateException(e); }
+        return result;
+    }
+    public static JSONArray history(Context context,int page) {
+        JSONArray result=new JSONArray();
+        try(Cursor c=db(context).rawQuery("SELECT q.a,q.b,h.answered_at,h.correct,h.expired,h.seconds,h.weight_before,h.weight_after "
+            +"FROM answer_history h JOIN questions q ON q.id=h.question_id WHERE "+scope(context)
+            +" ORDER BY h.id DESC LIMIT 30 OFFSET ?",new String[]{""+(page*30)})) {
+            while(c.moveToNext()) result.put(new JSONObject().put("a",c.getInt(0)).put("b",c.getInt(1)).put("time",c.getLong(2))
+                .put("correct",c.getInt(3)==1).put("expired",c.getInt(4)==1).put("seconds",c.getDouble(5))
+                .put("before",c.getInt(6)).put("after",c.getInt(7)));
+        } catch(org.json.JSONException e) { throw new IllegalStateException(e); }
+        return result;
+    }
+
 }

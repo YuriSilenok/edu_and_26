@@ -49,6 +49,15 @@ public class MainActivity extends Activity {
     private volatile boolean localReady = false;
     private volatile boolean initializing = false;
     private LinearLayout root;
+    private ParentDashboard parentDashboard;
+    private volatile boolean parentMode=false;
+    private boolean parentDetailOpen=false;
+    private volatile int quizGeneration=0;
+    private boolean permissionsFromParent=false;
+    private long parentAuthenticatedAt=0;
+    private BundledAudio audio;
+    private long audioStartedAt=0, audioPausedMs=0;
+    private Button btnListenQuestion,btnListenHelp,btnListenFeedback;
 
     public static final String EXTRA_START_QUIZ = "start_quiz";
 
@@ -248,6 +257,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPermissionsScreen() {
+        quietUntil=System.currentTimeMillis()+300000L;
         permissionsScreenShowing = true;
         clearRoot();
 
@@ -317,7 +327,8 @@ public class MainActivity extends Activity {
                 if (!haveAllPermissions()) {
                     toast("Часть разрешений не выдана — блокировка может работать с задержкой");
                 }
-                startLocalFlow();
+                if(permissionsFromParent) {permissionsFromParent=false;openParentWorkspace(false);}
+                else startLocalFlow();
             }
         });
         content.addView(ok);
@@ -391,7 +402,7 @@ public class MainActivity extends Activity {
             if (ParentGuard.hasPassword(this) && !haveAllPermissions()) {
                 showPermissionsScreen();
             } else if (ParentGuard.hasPassword(this)) {
-                startLocalFlow();
+                if(permissionsFromParent) showPermissionsScreen();else startLocalFlow();
             }
         }
     }
@@ -400,6 +411,7 @@ public class MainActivity extends Activity {
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        audio=new BundledAudio(this);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(COLOR_BG);
@@ -466,6 +478,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if(parentMode) {
+            if(parentDetailOpen) {openParentWorkspace(false);return;}
+            if(permissionsScreenShowing) {permissionsFromParent=false;openParentWorkspace(false);return;}
+            if(parentDashboard!=null && parentDashboard.back()) return;
+            startLocalFlow();return;
+        }
         if (penaltyActive) {
             toast("Дождитесь окончания штрафного времени");
             return;
@@ -478,7 +496,16 @@ public class MainActivity extends Activity {
     }
 
     private void startLocalFlow() {
+        quietUntil=System.currentTimeMillis()+5000L;
+        leaveParentWorkspace();
         permissionsScreenShowing = false;
+        if(!ChildProfile.configured(this)) {
+            clearRoot();
+            root.addView(makeText("Настройте занятия ребёнка",26,COLOR_TEXT,true));
+            root.addView(makeText("Родитель выбирает возраст и диапазон примеров. Прежний прогресс сохранён.",17,COLOR_SUB,false));
+            root.addView(makeParentButton());
+            return;
+        }
         if (initializing) return;
         if (localReady) { applyLocalStateAndShow(); return; }
         initializing = true;
@@ -544,8 +571,7 @@ public class MainActivity extends Activity {
                 ParentGuard.setPassword(MainActivity.this, p1);
                 ParentGuard.requestAdmin(MainActivity.this);
                 toast("Защита установлена. Пароль не забудьте!");
-                if (haveAllPermissions()) startLocalFlow();
-                else showPermissionsScreen();
+                openParentWorkspace(true);
             }
         });
 
@@ -600,130 +626,62 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
-    private void showParentalPanel() {
-        permissionsScreenShowing = false;
-        onUnlockedScreen = false;
-        answering = false;
-        stopAnswerTimer();
-        stopNextQuestionCountdown();
+    private void showParentalPanel() { openParentWorkspace(!ChildProfile.configured(this)); }
+
+    private void leaveParentWorkspace() {
+        if(parentDashboard!=null) {parentDashboard.close();parentDashboard=null;}
+        parentMode=false;
+    }
+    private void openParentWorkspace(final boolean onboarding) {
+        quizGeneration++;
+        penaltyActive=false;expiredLocked=false;
+        parentDetailOpen=false;
+        quietUntil=System.currentTimeMillis()+300000L;
+        if(!parentMode) parentAuthenticatedAt=android.os.SystemClock.elapsedRealtime();
+        if(parentDashboard!=null) parentDashboard.close();
+        parentMode=true;
+        permissionsScreenShowing=false;
+        onUnlockedScreen=false;
+        answering=false;
+        stopAnswerTimer();stopNextQuestionCountdown();stopUnlockTicker();
+        audio.stop();
+        if(answerInput!=null) {
+            android.view.inputmethod.InputMethodManager input=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+            if(input!=null) input.hideSoftInputFromWindow(answerInput.getWindowToken(),0);
+        }
         clearRoot();
-
-        TextView title = makeText("Родительский режим", 28, COLOR_ACCENT, true);
-        root.addView(title);
-        root.addView(makeSpace(16));
-
-        StringBuilder status = new StringBuilder();
-        status.append("• Администратор устройства: ")
-              .append(ParentGuard.isAdmin(this) ? "активен" : "не активен").append("\n");
-        status.append("• Полный контроль (Device Owner): ")
-              .append(ParentGuard.isDeviceOwner(this) ? "включён" : "не назначен").append("\n");
-        if (ParentGuard.isDeviceOwner(this)) {
-            status.append("• Блокировка удаления: включена\n");
-        }
-        status.append(QuestionStore.summary(this)).append("\n");
-        status.append("• Среднее время ответа: ")
-              .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getAvgAnswerSeconds(this)))
-              .append(" сек\n");
-        status.append("• Отметка 1 (без штрафа): ")
-              .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getTimeMark1(this)))
-              .append(" сек\n");
-        status.append("• Отметка 2 (просрочено): ")
-              .append(String.format(java.util.Locale.US, "%.1f", QuestionStore.getTimeMark2(this)))
-              .append(" сек\n");
-        TextView st = makeText(status.toString(), 15, COLOR_SUB, false);
-        UiStyle.card(st);
-        root.addView(st);
-        root.addView(makeSpace(24));
-
-        Button change = makeButton("Изменить пароль");
-        change.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showChangePasswordDialog(); }
-        });
-        UiStyle.button(change,true);
-        root.addView(change);
-        root.addView(makeSpace(16));
-
-        Button lock = makeButton("Заблокировать экран сейчас");
-        lock.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { ParentGuard.lockScreen(MainActivity.this); }
-        });
-        UiStyle.button(lock,true);
-        root.addView(lock);
-        root.addView(makeSpace(16));
-
-        if (!QuestionStore.hasQuestions(this)) {
-            root.addView(makeText("Обучение завершено! Можно сбросить ответы и начать повторение.",18,COLOR_GREEN,true));
-        }
-        Button reset = makeButton("Сбросить ответы и начать заново");
-        reset.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                confirmDialog("Сбросить прогресс?","Все веса станут равны 5, статистика ответов будет очищена. Начисленное время сохранится.",new Runnable() {
+        parentDashboard=new ParentDashboard(this,root,new ParentDashboard.Actions() {
+            public void leave() {startLocalFlow();}
+            public void permissions() {permissionsFromParent=true;showPermissionsScreen();}
+            public void password() {showChangePasswordDialog();}
+            public void weights() {showAnalytics(0,"all");}
+            public void lock() {ParentGuard.lockScreen(MainActivity.this);}
+            public String protectionStatus() {
+                return "Поверх приложений: "+(BlockerOverlay.canDrawOverlays(MainActivity.this) ? "разрешено" : "нужно разрешение")
+                    +"\nУведомления: "+(hasNotificationPermission() ? "разрешены" : "нужно разрешение")
+                    +"\nБатарея: "+(isIgnoringBatteryOptimizations() ? "без оптимизации" : "проверьте ограничения")
+                    +"\nАвтозапуск: "+(isAutostartConfirmed() ? "подтверждён вами" : "не подтверждён")
+                    +"\nАдминистратор: "+(ParentGuard.isAdmin(MainActivity.this) ? "активен" : "не активен");
+            }
+            public void profileSaved(boolean first) {
+                toast("Программа сохранена. Прогресс не сброшен.");
+                if(first) {
+                    leaveParentWorkspace();
+                    if(haveAllPermissions()) startLocalFlow();else showPermissionsScreen();
+                }
+            }
+            public void disable() {
+                confirmDialog("Снять защиту?","Монитор будет остановлен, родительский пароль удалён. Прогресс обучения сохранится.",new Runnable() {
                     public void run() {
-                        QuestionStore.reset(MainActivity.this);
-                        showParentalPanel();
+                        leaveParentWorkspace();MonitorService.stop(MainActivity.this);AccessState.clear(MainActivity.this);
+                        LocalUnlock.set(MainActivity.this,0);unlockUntil=0;
+                        ParentGuard.unblockUninstall(MainActivity.this);ParentGuard.disableAdmin(MainActivity.this);ParentGuard.clear(MainActivity.this);
+                        showParentSetup();
                     }
                 });
             }
         });
-        root.addView(reset);
-        root.addView(makeSpace(16));
-        Button cacheBtn = makeButton("Веса и аналитика вопросов");
-        cacheBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showCacheScreen(); }
-        });
-        root.addView(cacheBtn);
-        root.addView(makeSpace(16));
-
-        Button perms = makeButton("Проверить разрешения");
-        perms.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showPermissionsScreen(); }
-        });
-        UiStyle.button(perms,true);
-        root.addView(perms);
-        root.addView(makeSpace(16));
-
-        Button disable = makeButton("Снять защиту (разрешить удаление)");
-        disable.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                confirmDialog(
-                        "Снять защиту?",
-                        "Пароль будет сброшен, а администратор устройства отключён. "
-                                + "После этого приложение можно будет удалить обычным способом. Продолжить?",
-                        new Runnable() {
-                            public void run() {
-                                MonitorService.stop(MainActivity.this);
-                                AccessState.clear(MainActivity.this);
-                                ParentGuard.unblockUninstall(MainActivity.this);
-                                ParentGuard.disableAdmin(MainActivity.this);
-                                ParentGuard.clear(MainActivity.this);
-                                showMessageDialog(
-                                        "Защита снята",
-                                        "Теперь приложение можно удалить. Если поставите пароль заново — "
-                                                + "защита вернётся.");
-                            }
-                        });
-            }
-        });
-        UiStyle.button(disable,true);
-        disable.setTextColor(COLOR_RED);
-        root.addView(disable);
-        root.addView(makeSpace(16));
-
-        Button back = makeButton("Назад");
-        back.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { startLocalFlow(); }
-        });
-        root.addView(back);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        while (root.getChildCount()>0) {
-            View child=root.getChildAt(0);
-            root.removeViewAt(0);
-            content.addView(child);
-        }
-        ScrollView scroll=new ScrollView(this);
-        scroll.addView(content);
-        root.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f));
+        parentDashboard.open(onboarding);
     }
 
     private void showCompleted() {
@@ -735,8 +693,8 @@ public class MainActivity extends Activity {
         stopUnlockTicker();
         hideBlockerPanel();
         clearRoot();
-        root.addView(makeText("Таблица умножения освоена!",28,COLOR_GREEN,true));
-        root.addView(makeText("Все вопросы имеют нулевой вес. Позовите родителя: в родительском режиме можно сбросить ответы для повторения.",18,COLOR_TEXT,false));
+        root.addView(makeText("Выбранные примеры освоены!",28,COLOR_GREEN,true));
+        root.addView(makeText("Все примеры выбранного диапазона имеют нулевой вес. Родитель может расширить диапазон или начать повторение.",18,COLOR_TEXT,false));
         root.addView(makeParentButton());
         Button close=makeButton("Закрыть");
         close.setOnClickListener(new View.OnClickListener() {
@@ -748,9 +706,10 @@ public class MainActivity extends Activity {
     private void showCacheScreen() { showAnalytics(0, "all"); }
 
     private void showAnalytics(final int page, final String filter) {
+        parentDetailOpen=true;
         permissionsScreenShowing = false;
         clearRoot();
-        root.addView(makeText("Таблица умножения — веса", 22, COLOR_ACCENT, true));
+        root.addView(makeText("Умножение до "+ChildProfile.range(this)+" — веса",22,COLOR_ACCENT,true));
         final JSONArray window = QuestionStore.selection(this);
         int sum = 0;
         java.util.Map<Integer, Integer> selected = new java.util.HashMap<Integer, Integer>();
@@ -949,6 +908,7 @@ public class MainActivity extends Activity {
     private void renderQuestion() {
         permissionsScreenShowing = false;
         errorScreenShowing = false;
+        audio.stop();
         stopNextQuestionCountdown();
         stopAnswerTimer();
 
@@ -1031,6 +991,15 @@ public class MainActivity extends Activity {
             tvNextHint.setGravity(android.view.Gravity.CENTER);
             tvNextHint.setVisibility(View.GONE);
 
+            btnListenQuestion=makeButton("Послушать пример");UiStyle.button(btnListenQuestion,true);
+            btnListenQuestion.setOnClickListener(v->{
+                if(answering) playQuestionAudio();
+            });
+            btnListenHelp=makeButton("Как отвечать");UiStyle.button(btnListenHelp,true);
+            btnListenHelp.setOnClickListener(v->{if(answering) playLearningAudio("instruction");});
+            btnListenFeedback=makeButton("Послушать результат");UiStyle.button(btnListenFeedback,true);
+            btnListenFeedback.setVisibility(View.GONE);
+            btnListenFeedback.setOnClickListener(v->playLearningAudio(answerTimerExpired ? "expired" : "incorrect"));
             btnParentQuiz = makeParentButton();
 
             root.addView(tvUnlock);
@@ -1038,6 +1007,8 @@ public class MainActivity extends Activity {
             root.addView(tvAnswerTimer);
             root.addView(makeSpace(4));
             root.addView(tvQuestion);
+            root.addView(btnListenQuestion);
+            root.addView(btnListenHelp);
 
             root.addView(makeSpace(6));
             root.addView(tvReward);
@@ -1045,6 +1016,7 @@ public class MainActivity extends Activity {
             root.addView(answersPanel);
             root.addView(makeSpace(12));
             root.addView(tvStatus);
+            root.addView(btnListenFeedback);
             root.addView(makeSpace(4));
             root.addView(tvNextHint);
             root.addView(makeSpace(24));
@@ -1057,18 +1029,23 @@ public class MainActivity extends Activity {
             root.addView(tvAnswerTimer);
             root.addView(makeSpace(4));
             root.addView(tvQuestion);
+            root.addView(btnListenQuestion);
+            root.addView(btnListenHelp);
             root.addView(makeSpace(6));
             root.addView(tvReward);
             root.addView(makeSpace(12));
             root.addView(answersPanel);
             root.addView(makeSpace(12));
             root.addView(tvStatus);
+            root.addView(btnListenFeedback);
             root.addView(makeSpace(4));
             root.addView(tvNextHint);
             root.addView(makeSpace(24));
             root.addView(btnParentQuiz);
         }
 
+        btnListenQuestion.setEnabled(true);btnListenHelp.setEnabled(true);
+        btnListenFeedback.setVisibility(View.GONE);
         int minutes = questionRewardMinutes(q);
 
         try {
@@ -1120,9 +1097,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void playQuestionAudio() {
+        JSONObject question=questions.optJSONObject(curIndex);
+        if(question!=null) playLearningAudio("number_"+question.optInt("a"),"multiply","number_"+question.optInt("b"),"question");
+    }
+    private void playLearningAudio(String... names) {
+        audio.stop();
+        if(answering) audioStartedAt=android.os.SystemClock.elapsedRealtime();
+        audio.play(()->{
+            if(audioStartedAt>0) {
+                audioPausedMs+=android.os.SystemClock.elapsedRealtime()-audioStartedAt;
+                audioStartedAt=0;
+            }
+        },names);
+    }
+
     private void startAnswerTimer() {
         stopAnswerTimer();
         answerTimerStartMs = android.os.SystemClock.elapsedRealtime();
+        audioStartedAt=0;audioPausedMs=0;
         answerTimerExpired = false;
 
         final double t1 = QuestionStore.getTimeMark1(this);
@@ -1132,8 +1125,7 @@ public class MainActivity extends Activity {
         answerTimerTask = new Runnable() {
             @Override
             public void run() {
-                long elapsedMs = android.os.SystemClock.elapsedRealtime() - answerTimerStartMs;
-                double elapsedSec = elapsedMs / 1000.0;
+                double elapsedSec = getCurrentAnswerSeconds();
 
                 if (tvAnswerTimer != null) {
                     String text = String.format(java.util.Locale.US, "⏱ %.1f с", elapsedSec);
@@ -1173,14 +1165,18 @@ public class MainActivity extends Activity {
 
     private double getCurrentAnswerSeconds() {
         if (answerTimerStartMs <= 0) return 0.0;
-        long elapsedMs = android.os.SystemClock.elapsedRealtime() - answerTimerStartMs;
-        return Math.max(0.0, elapsedMs / 1000.0);
+        long now=android.os.SystemClock.elapsedRealtime();
+        long paused=audioPausedMs+(audioStartedAt>0 ? now-audioStartedAt : 0);
+        return Math.max(0.0,(now-answerTimerStartMs-paused)/1000.0);
     }
 
     private void onAnswerTimeExpired() {
         if (!answering) return;
         answering = false;
         expiredLocked = true;
+        final int ticket=quizGeneration;
+        btnListenQuestion.setEnabled(false);btnListenHelp.setEnabled(false);
+        btnListenFeedback.setVisibility(View.VISIBLE);
 
         final double seconds = getCurrentAnswerSeconds();
         final JSONObject q = questions.optJSONObject(curIndex);
@@ -1221,6 +1217,7 @@ public class MainActivity extends Activity {
                     answerOffline(q, "", seconds, true);
                 } catch (Exception ignored) { }
                 try { Thread.sleep(fMsPause); } catch (Exception e) { }
+                if(ticket!=quizGeneration || isFinishing()) return;
                 penaltyActive = false;
                 setPenaltyButtonsLocked(false);
                 runOnUiThread(new Runnable() {
@@ -1264,8 +1261,11 @@ public class MainActivity extends Activity {
 
     private void submitAnswerText() {
         if (!answering) return;
-        answering = false;
+        audio.stop();
         final double seconds = getCurrentAnswerSeconds();
+        if(seconds>QuestionStore.getTimeMark2(this)) {answerTimerExpired=true;onAnswerTimeExpired();return;}
+        answering = false;
+        final int ticket=quizGeneration;
         stopAnswerTimer();
 
         final String text = answerInput != null ? answerInput.getText().toString().trim() : "";
@@ -1278,7 +1278,7 @@ public class MainActivity extends Activity {
                     showError("Не удалось проверить ответ:\nвопрос не найден в локальной базе");
                     return;
                 }
-                handleAnswer(local);
+                handleAnswer(local,ticket);
             }
         }).start();
     }
@@ -1287,13 +1287,18 @@ public class MainActivity extends Activity {
      * Начисление минут — только локально, из веса вопроса ДО его изменения.
      * `answer_result.added_minutes` уже содержит это значение (см. answerOffline).
      */
-    private void handleAnswer(final JSONObject res) {
+    private void handleAnswer(final JSONObject res,final int ticket) {
         final boolean correct = res.optBoolean("is_correct", false);
         final boolean expired = res.optBoolean("expired", false);
         final String correctAnswer = res.optString("correct_answer", "");
         JSONObject next = res.optJSONObject("next_question");
         if (next == null) next = pickOfflineQuestion();
 
+        runOnUiThread(()->{
+            if(ticket!=quizGeneration || isFinishing()) return;
+            btnListenQuestion.setEnabled(false);btnListenHelp.setEnabled(false);
+            btnListenFeedback.setVisibility(correct ? View.GONE : View.VISIBLE);
+        });
         final JSONObject ar = res.optJSONObject("answer_result");
 
         // Берём значение как есть, без Math.max — иначе любой ответ даёт +1.
@@ -1310,12 +1315,14 @@ public class MainActivity extends Activity {
             LocalUnlock.set(this, extended);
             AccessState.setUnlockUntil(this, extended);
             unlockUntil = extended;
-            startUnlockTicker();
+            if(!parentMode) startUnlockTicker();
             runOnUiThread(new Runnable() {
-                public void run() { updateUnlockTimerUi(); }
+                public void run() {
+                if(ticket!=quizGeneration || isFinishing()) return; updateUnlockTimerUi(); }
             });
         }
 
+        if(ticket!=quizGeneration || isFinishing()) return;
         long msPause = 1000;
         if (!correct && !expired) {
             int newWeight = 1;
@@ -1331,6 +1338,7 @@ public class MainActivity extends Activity {
             final int fEarned = earnedMinutes;
             runOnUiThread(new Runnable() {
                 public void run() {
+                if(ticket!=quizGeneration || isFinishing()) return;
                     if (correct) {
                         tvStatus.setTextColor(COLOR_GREEN);
                         tvStatus.setText("✅ Верно! +" + fEarned + " минут");
@@ -1354,6 +1362,7 @@ public class MainActivity extends Activity {
             try { Thread.sleep(fMsPause); } catch (Exception e) { }
         }
 
+        if(ticket!=quizGeneration || isFinishing()) return;
         if (!correct && !expired) {
             penaltyActive = false;
             setPenaltyButtonsLocked(false);
@@ -1361,6 +1370,7 @@ public class MainActivity extends Activity {
 
         runOnUiThread(new Runnable() {
             public void run() {
+                if(ticket!=quizGeneration || isFinishing()) return;
                 if (tvNextHint != null) {
                     tvNextHint.setText("");
                     tvNextHint.setVisibility(View.GONE);
@@ -1371,7 +1381,8 @@ public class MainActivity extends Activity {
             stopNextQuestionCountdown();
         } else {
             runOnUiThread(new Runnable() {
-                public void run() { stopNextQuestionCountdown(); }
+                public void run() {
+                if(ticket!=quizGeneration || isFinishing()) return; stopNextQuestionCountdown(); }
             });
         }
 
@@ -1380,6 +1391,7 @@ public class MainActivity extends Activity {
         final JSONObject fNext = next;
         runOnUiThread(new Runnable() {
             public void run() {
+                if(ticket!=quizGeneration || isFinishing()) return;
                 if (fNext != null) {
                     try {
                         questions = new JSONArray();
@@ -1404,6 +1416,8 @@ public class MainActivity extends Activity {
             toast("Дождитесь окончания штрафного времени");
             return;
         }
+        quizGeneration++;
+        audio.stop();
         bonusQuiz = false;
         answering = false;
         stopNextQuestionCountdown();
@@ -1527,7 +1541,7 @@ public class MainActivity extends Activity {
         View[] cached = {tvUnlock,tvLockedTitle,tvLockedSub,btnStartQuiz,btnParentLocked,
                 tvUnlockedTitle,tvUnlockedSub,tvCountdownBig,btnSolve,btnClose,btnParentUnlocked,
                 tvQuestion,tvReward,tvStatus,tvNextHint,tvAnswerTimer,answersPanel,btnParentQuiz,
-                tvErrorText,btnErrorRetry,tvLoading};
+                tvErrorText,btnErrorRetry,tvLoading,btnListenQuestion,btnListenHelp,btnListenFeedback};
         for (View child:cached) {
             if (child!=null && child.getParent() instanceof ViewGroup) {
                 ((ViewGroup)child.getParent()).removeView(child);
@@ -1752,7 +1766,7 @@ public class MainActivity extends Activity {
     }
 
     private void maybeShowBlockerOnResume() {
-        if (pendingQuizStart) return;
+        if (pendingQuizStart || parentMode) return;
         if (System.currentTimeMillis() < quietUntil) return;
 
         long now = System.currentTimeMillis();
@@ -1792,6 +1806,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        quizGeneration++;
+        if(parentDashboard!=null) parentDashboard.close();
+        if(audio!=null) audio.stop();
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
@@ -1836,6 +1853,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if(audio!=null) audio.stop();
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
@@ -1848,7 +1866,10 @@ public class MainActivity extends Activity {
         isActivityVisible = true;
         if (localReady && ParentGuard.hasPassword(this)) MonitorService.start(this);
         if (permissionsScreenShowing) showPermissionsScreen();
-        if (localReady) startUnlockTicker();
+        if(parentMode && android.os.SystemClock.elapsedRealtime()-parentAuthenticatedAt>300000L) {
+            permissionsFromParent=false;startLocalFlow();return;
+        }
+        if (localReady && !parentMode) startUnlockTicker();
         if (!pendingQuizStart) {
             maybeShowBlockerOnResume();
         }
