@@ -34,9 +34,7 @@ final class ParentDashboard {
     private final LinearLayout root;
     private final Actions actions;
     private final ExecutorService reader=Executors.newSingleThreadExecutor();
-    private LinearLayout content,selectionActions;
-    private java.util.Set<String> draftModules;
-    private int draftAge=-1,draftRange=-1;
+    private LinearLayout content;
     private String tab="Обзор";
     private String progressModule="multiplication";
     private int period=7, page=0, generation=0;
@@ -51,7 +49,7 @@ final class ParentDashboard {
     }
     void open(boolean onboarding) {
         this.onboarding=onboarding;
-        if(onboarding) tab="Темы";
+        if(onboarding) tab="Занятия";
         render();
     }
     void close() { closed=true;generation++;reader.shutdownNow(); }
@@ -92,14 +90,13 @@ final class ParentDashboard {
         root.removeAllViews();
         root.addView(text(onboarding ? "Настроим занятия" : "Родителям",28,UiStyle.TEXT,true));
         root.addView(text(onboarding ? "Выберите возраст и направления" :
-                ChildProfile.configured(host) ? "Ребёнку "+ChildProfile.age(host)+" лет · Направлений: "+LearningStore.selected(host).size() : "Выберите возраст во вкладке «Темы»",14,UiStyle.SECONDARY,false));
+                ChildProfile.configured(host) ? "Ребёнку "+ChildProfile.age(host)+" лет · Направлений: "+LearningStore.selected(host).size() : "Выберите возраст во вкладке «Занятия»",14,UiStyle.SECONDARY,false));
         ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);
         content=column();scroll.addView(content);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        selectionActions=column();root.addView(selectionActions);
         if(!onboarding) {
             LinearLayout navigation=new LinearLayout(host);
-            for(String name:new String[]{"Обзор","Темы","История","Настройки"}) {
+            for(String name:new String[]{"Обзор","Занятия","История","Настройки"}) {
                 Button item=new Button(host);item.setText(name);UiStyle.button(item,true);item.setTextSize(11);
                 item.setPadding(dp(2),dp(10),dp(2),dp(10));
                 if(name.equals(tab)) { item.setBackground(UiStyle.surface(host,UiStyle.PALE_BLUE,UiStyle.BLUE,14));item.setTypeface(null,Typeface.BOLD); }
@@ -110,12 +107,9 @@ final class ParentDashboard {
             root.addView(navigation);
             button(root,"Вернуться к ребёнку",true,()->actions.leave());
         }
-        if("Темы".equals(tab)) { lessons();return; }
+        if("Занятия".equals(tab)) { lessons();return; }
         if("Настройки".equals(tab)) { settings();return; }
-        if("Обзор".equals(tab)) {
-            button(content,"Выбрать темы для ребёнка",false,()->{tab="Темы";render();});
-            periods();
-        }
+        if("Обзор".equals(tab)) periods();
         moduleChooser();
         if(!"multiplication".equals(progressModule)) {loadModule(ticket);return;}
         final LinearLayout target=content;
@@ -162,7 +156,7 @@ final class ParentDashboard {
         mastery.addView(text("В работе: "+Math.max(0,seen-mastered)+" · Ещё не решались: "+Math.max(0,total-seen),14,UiStyle.SECONDARY,false));
         mastery.addView(text("Освоен = вес достиг нуля. Процент верных ответов показан отдельно.",13,UiStyle.SECONDARY,false));
         if(mastered==total) {
-            button(mastery,"Выбрать следующий диапазон или повторение",false,()->{tab="Темы";render();});
+            button(mastery,"Выбрать следующий диапазон или повторение",false,()->{tab="Занятия";render();});
         }
         int answers=stats.optInt("period_answers"),correct=stats.optInt("period_correct");
         LinearLayout recent=card(period==0 ? "Результаты за историю наблюдений" : "Результаты за "+period+" дней");
@@ -229,99 +223,62 @@ final class ParentDashboard {
             }catch(Exception e){android.util.Log.e("ParentDashboard","Module progress",e);host.runOnUiThread(()->{if(!closed&&ticket==generation)loading.setText("Не удалось загрузить прогресс. Откройте раздел снова.");});}
         });
     }
-    private void previewTheme(JSONObject entry) {
-        LinearLayout body=column();body.setPadding(dp(16),dp(8),dp(16),dp(16));
-        if(entry==null) {
-            body.addView(text("Примеры от 0 × 0 до "+draftRange+" × "+draftRange+". Всего "+((draftRange+1)*(draftRange+1))+" вопросов.",16,UiStyle.TEXT,false));
-            for(int max=0;max<=2;max++){
-                for(int a=0;a<=max;a++)body.addView(text(a+" × "+max+" = ?",18,UiStyle.TEXT,false));
-                for(int b=max-1;b>=0;b--)body.addView(text(max+" × "+b+" = ?",18,UiStyle.TEXT,false));
-            }
-            body.addView(text("Далее — примеры с большими множителями. Веса и результаты доступны в «Обзоре».",14,UiStyle.SECONDARY,false));
-        }else{
-            JSONArray qs=entry.optJSONArray("questions");
-            for(int i=0;i<qs.length();i++){
-                JSONObject q=qs.optJSONObject(i);body.addView(text((i+1)+". "+q.optString("prompt"),16,UiStyle.TEXT,true));
-                if(!q.optString("visual").isEmpty()&&!"sizes".equals(q.optString("visual")))body.addView(text(q.optString("visual"),22,UiStyle.TEXT,false));
-                JSONArray options=q.optJSONArray("options");
-                StringBuilder labels=new StringBuilder();for(int j=0;j<options.length();j++){if(j>0)labels.append(" · ");labels.append(options.optString(j));}
-                body.addView(text("Варианты: "+labels,14,UiStyle.SECONDARY,false));
-                gap(body,12);
-            }
-        }
-        ScrollView scroll=new ScrollView(host);scroll.addView(body);
-        new AlertDialog.Builder(host).setTitle(entry==null?"Таблица умножения":entry.optString("title"))
-            .setView(scroll).setPositiveButton("Закрыть",null).show();
-    }
     private void lessons() {
-        if(draftModules==null){draftModules=LearningStore.selected(host);draftAge=ChildProfile.age(host);draftRange=ChildProfile.range(host);}
-        JSONArray available=LearningStore.modules(host);
-        LinearLayout profile=card("Возраст ребёнка");Spinner age=new Spinner(host);
-        String[] ages=new String[15];for(int i=0;i<15;i++)ages[i]=(i+3)+" лет";
-        age.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,ages));
-        age.setSelection(draftAge-3);profile.addView(age);
-        profile.addView(text("Возраст помогает подобрать темы. Любую тему можно включить вручную.",14,UiStyle.SECONDARY,false));
-        age.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onNothingSelected(android.widget.AdapterView<?> p){}
-            public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){draftAge=pos+3;}
-        });
-        LinearLayout controls=card("Темы для ребёнка");
-        controls.addView(text("Отметьте блоки вопросов и нажмите «Сохранить темы». Снятая отметка скрывает тему у ребёнка, сохраняя её прогресс.",15,UiStyle.SECONDARY,false));
+        LinearLayout profile=card("Возраст ребёнка");
+        Spinner age=new Spinner(host);
+        String[] ages=new String[15];for(int i=0;i<15;i++) ages[i]=(i+3)+" лет";
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,ages);
+        age.setAdapter(adapter);age.setSelection(ChildProfile.age(host)-3);profile.addView(age);
+        profile.addView(text("Возраст помогает рекомендовать сложность. Дату рождения и имя вводить не нужно.",14,UiStyle.SECONDARY,false));
+        LinearLayout selection=card("Направления занятий");
+        selection.addView(text("Возраст — рекомендация, не ограничение. Можно выбрать знакомые темы или начать с более простых. Каждый модуль содержит начальный набор заданий, а не полный школьный курс.",14,UiStyle.SECONDARY,false));
         java.util.Map<String,CheckBox> checks=new java.util.LinkedHashMap<>();
-        button(controls,"Подобрать по возрасту",true,()->{
+        CheckBox multiplication=new CheckBox(host);multiplication.setText("Таблица умножения · от 7 лет");selection.addView(multiplication);checks.put("multiplication",multiplication);
+        JSONArray available=LearningStore.modules(host);java.util.Set<String> chosen=LearningStore.selected(host);
+        for(int i=0;i<available.length();i++){
+            JSONObject entry=available.optJSONObject(i);CheckBox check=new CheckBox(host);check.setText(entry.optString("title")+" · от "+entry.optInt("minAge")+" лет");check.setTextColor(UiStyle.TEXT);check.setMinHeight(dp(48));
+            selection.addView(check);selection.addView(text(entry.optString("description"),13,UiStyle.SECONDARY,false));checks.put(entry.optString("id"),check);
+        }
+        for(java.util.Map.Entry<String,CheckBox> e:checks.entrySet())e.getValue().setChecked(chosen.contains(e.getKey()));
+        Runnable recommendModules=()->{
             int years=age.getSelectedItemPosition()+3;
             for(CheckBox check:checks.values())check.setChecked(false);
-            checks.get("multiplication").setChecked(years>=7);
-            for(int i=0;i<available.length();i++){JSONObject m=available.optJSONObject(i);checks.get(m.optString("id")).setChecked(LearningStore.recommended(m,years));}
-        });
-        button(controls,"Выбрать все темы",true,()->{for(CheckBox check:checks.values())check.setChecked(true);});
-        button(controls,"Снять все отметки",true,()->{for(CheckBox check:checks.values())check.setChecked(false);});
-        for(int minimum:new int[]{3,5,7,9,11,13}){
-            LinearLayout heading=card("Темы от "+minimum+" лет");
-            heading.addView(text("Рекомендация по возрасту, без ограничения доступа",12,UiStyle.SECONDARY,false));
-            if(minimum==7){
-                LinearLayout block=card(null);CheckBox check=new CheckBox(host);check.setText("Таблица умножения");check.setTextColor(UiStyle.TEXT);check.setMinHeight(dp(52));block.addView(check);checks.put("multiplication",check);
-                block.addView(text("Примеры от 0 × 0 до выбранного диапазона. Порядок — от простого к сложному.",14,UiStyle.SECONDARY,false));
-                button(block,"Посмотреть вопросы",true,()->previewTheme(null));
-            }
-            for(int i=0;i<available.length();i++){
-                JSONObject entry=available.optJSONObject(i);if(entry.optInt("minAge")!=minimum)continue;
-                LinearLayout block=card(null);CheckBox check=new CheckBox(host);check.setText(entry.optString("title"));check.setTextColor(UiStyle.TEXT);check.setMinHeight(dp(52));block.addView(check);checks.put(entry.optString("id"),check);
-                block.addView(text(entry.optString("description")+"\nВопросов: "+entry.optJSONArray("questions").length(),14,UiStyle.SECONDARY,false));
-                button(block,"Посмотреть вопросы",true,()->previewTheme(entry));
-            }
-        }
-        for(java.util.Map.Entry<String,CheckBox> e:checks.entrySet())e.getValue().setChecked(draftModules.contains(e.getKey()));
-        LinearLayout multiplication=card("Диапазон таблицы умножения");RadioGroup ranges=new RadioGroup(host);
-        for(int value:new int[]{10,20,100}){
-            RadioButton option=new RadioButton(host);option.setId(value);option.setText("До "+value+" · "+((value+1)*(value+1))+" вопросов");option.setTextColor(UiStyle.TEXT);option.setMinHeight(dp(48));ranges.addView(option);
-        }
-        ranges.check(draftRange);multiplication.addView(ranges);
-        multiplication.addView(text("Изменение диапазона сохраняет веса и историю остальных примеров.",13,UiStyle.SECONDARY,false));
-        button(multiplication,"Подобрать диапазон по возрасту",true,()->ranges.check(ChildProfile.recommendedRange(age.getSelectedItemPosition()+3)));
-        TextView count=text("",14,UiStyle.BLUE,true);selectionActions.addView(count);
-        Button save=button(selectionActions,onboarding?"Сохранить темы и продолжить":"Сохранить темы",false,()->{
-            if(draftModules.isEmpty())return;
-            ChildProfile.save(host,age.getSelectedItemPosition()+3,draftRange);LearningStore.select(host,draftModules);
-            if(!draftModules.contains(progressModule))progressModule=draftModules.iterator().next();
-            actions.profileSaved(onboarding);
-            if(!onboarding){tab="Обзор";render();}
-        });
-        Runnable update=()->{
-            draftModules.clear();int questions=0;
-            for(java.util.Map.Entry<String,CheckBox> e:checks.entrySet())if(e.getValue().isChecked())draftModules.add(e.getKey());
-            if(draftModules.contains("multiplication"))questions+=(draftRange+1)*(draftRange+1);
-            for(int i=0;i<available.length();i++){JSONObject m=available.optJSONObject(i);if(draftModules.contains(m.optString("id")))questions+=m.optJSONArray("questions").length();}
-            count.setText(draftModules.isEmpty()?"Выберите хотя бы одну тему":"Выбрано тем: "+draftModules.size()+" · Вопросов: "+questions);
-            save.setEnabled(!draftModules.isEmpty());multiplication.setVisibility(draftModules.contains("multiplication")?View.VISIBLE:View.GONE);
+            multiplication.setChecked(years>=7);
+            for(int i=0;i<available.length();i++){JSONObject entry=available.optJSONObject(i);checks.get(entry.optString("id")).setChecked(LearningStore.recommended(entry,years));}
         };
-        for(CheckBox check:checks.values())check.setOnCheckedChangeListener((b,checked)->update.run());
-        ranges.setOnCheckedChangeListener((group,id)->{draftRange=id;update.run();});
-        if(onboarding&&!ChildProfile.configured(host)){
-            int years=age.getSelectedItemPosition()+3;
-            for(java.util.Map.Entry<String,CheckBox> e:checks.entrySet())e.getValue().setChecked("multiplication".equals(e.getKey())?years>=7:LearningStore.recommended(LearningStore.find(host,e.getKey()),years));
+        if(onboarding&&!ChildProfile.configured(host))recommendModules.run();
+        button(selection,"Выбрать рекомендуемые по возрасту",true,recommendModules);
+        LinearLayout module=card("Диапазон таблицы умножения");
+        module.addView(text("Выберите диапазон. Ребёнок решает самостоятельно, приложение проверяет ответы без интернета.",15,UiStyle.SECONDARY,false));
+        RadioGroup ranges=new RadioGroup(host);
+        int[] values={10,20,100};String[] names={"До 10 — основная таблица · 121 пример","До 20 — следующий шаг · 441 пример","До 100 — расширенная практика · 10 201 пример"};
+        for(int i=0;i<values.length;i++) {
+            RadioButton option=new RadioButton(host);option.setId(values[i]);option.setText(names[i]);option.setTextColor(UiStyle.TEXT);
+            option.setTextSize(15);option.setMinHeight(dp(56));ranges.addView(option);
         }
-        update.run();
+        ranges.check(ChildProfile.range(host));module.addView(ranges);
+        TextView recommendation=text("",14,UiStyle.BLUE,false);module.addView(recommendation);
+        age.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id) {
+                int years=position+3;
+                recommendation.setText(years<7 ? "Для этого возраста умножение может быть преждевременным: выбирайте его, только если ребёнок уже понимает счёт и сложение." :
+                    "Ориентир для старта: до "+ChildProfile.recommendedRange(years)+". Выбирайте по навыкам, возраст не ограничивает доступ.");
+            }
+        });
+        button(module,"Подобрать диапазон по возрасту",true,()->ranges.check(ChildProfile.recommendedRange(age.getSelectedItemPosition()+3)));
+        module.addView(text("Смена диапазона сохраняет все веса и историю. Задания вне выбранного диапазона временно не участвуют в тренировке.",13,UiStyle.SECONDARY,false));
+        button(content,onboarding ? "Сохранить и продолжить" : "Сохранить программу",false,()->{
+            java.util.Set<String> selected=new java.util.HashSet<>();
+            for(java.util.Map.Entry<String,CheckBox> e:checks.entrySet())if(e.getValue().isChecked())selected.add(e.getKey());
+            if(selected.isEmpty()){android.widget.Toast.makeText(host,"Выберите хотя бы одно направление",android.widget.Toast.LENGTH_LONG).show();return;}
+            LearningStore.select(host,selected);
+            ChildProfile.save(host,age.getSelectedItemPosition()+3,ranges.getCheckedRadioButtonId());
+            actions.profileSaved(onboarding);
+            if(!onboarding) {tab="Обзор";render();}
+        });
+        LinearLayout audio=card("Озвучивание включено в приложение");
+        audio.addView(text("В занятии есть кнопки «Послушать пример» и «Как отвечать». Записи уже на устройстве: голосовые пакеты, интернет и микрофон не нужны. Прослушивание не расходует время ответа.",15,UiStyle.SECONDARY,false));
     }
     private void history(JSONObject stats,JSONArray rows,JSONArray days) {
         LinearLayout chart=card("Активность за последние 14 дней");
