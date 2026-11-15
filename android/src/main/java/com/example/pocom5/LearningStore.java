@@ -20,6 +20,15 @@ final class LearningStore {
         } catch(Exception e) {throw new IllegalStateException("Не удалось открыть каталог",e);}
         return catalog;
     }
+    /** Presentation order only: question IDs and the per-topic difficulty order stay unchanged. */
+    static JSONArray topics(Context c) {
+        ArrayList<JSONObject> items=new ArrayList<>();
+        try {items.add(new JSONObject().put("id","multiplication").put("title","Таблица умножения").put("minAge",7));}
+        catch(JSONException e){throw new IllegalStateException(e);}
+        JSONArray modules=modules(c);for(int i=0;i<modules.length();i++)items.add(modules.optJSONObject(i));
+        Collections.sort(items,(a,b)->Integer.compare(a.optInt("minAge"),b.optInt("minAge")));
+        return new JSONArray(items);
+    }
     private static class Helper extends SQLiteOpenHelper {
         Helper(Context c) {super(c,"learning.db",null,1);setWriteAheadLoggingEnabled(true);}
         public void onCreate(SQLiteDatabase d) {

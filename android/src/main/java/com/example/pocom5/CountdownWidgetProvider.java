@@ -28,9 +28,6 @@ import android.widget.RemoteViews;
  */
 public class CountdownWidgetProvider extends AppWidgetProvider {
 
-    private static final int COLOR_ACCENT = UiStyle.BLUE;   // синий
-    private static final int COLOR_RED    = UiStyle.ERROR;    // блокировка
-    private static final int COLOR_SUB    = UiStyle.SECONDARY;  // серый
 
     private static final String LOG_TAG = "CountdownWidget";
 
@@ -93,17 +90,19 @@ public class CountdownWidgetProvider extends AppWidgetProvider {
 
     /** Собрать RemoteViews. Виджет 2×1: показываем только таймер. */
     private static RemoteViews buildViews(Context context, long left, long until) {
+        UiStyle.configure(context);
         RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.countdown_widget);
+        rv.setInt(R.id.widget_root,"setBackgroundResource",UiStyle.isDark(context)?R.drawable.widget_bg_dark:R.drawable.widget_bg);
         try {
             if (until > 0 && left > 0) {
                 rv.setTextViewText(R.id.widget_time, formatLeft(left));
-                rv.setTextColor(R.id.widget_time, COLOR_ACCENT);
+                rv.setTextColor(R.id.widget_time, UiStyle.BLUE);
             } else if (until > 0) {
                 rv.setTextViewText(R.id.widget_time, "00:00");
-                rv.setTextColor(R.id.widget_time, COLOR_RED);
+                rv.setTextColor(R.id.widget_time, UiStyle.ERROR);
             } else {
                 rv.setTextViewText(R.id.widget_time, "--:--");
-                rv.setTextColor(R.id.widget_time, COLOR_SUB);
+                rv.setTextColor(R.id.widget_time, UiStyle.SECONDARY);
             }
         } catch (Exception e) {
             Log.e(LOG_TAG, "buildViews text/color failed", e);

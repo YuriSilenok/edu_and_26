@@ -28,7 +28,7 @@ import org.json.JSONObject;
 final class ParentDashboard {
     interface Actions {
         void leave(); void permissions(); void password(); void weights(); void lock(); void disable();
-        String protectionStatus(); void profileSaved(boolean onboarding);
+        String protectionStatus(); void profileSaved(boolean onboarding); void themeChanged();
     }
     private final Activity host;
     private final LinearLayout root;
@@ -52,6 +52,7 @@ final class ParentDashboard {
         if(onboarding) tab="Занятия";
         render();
     }
+    void openSettings() {tab="Настройки";render();}
     void close() { closed=true;generation++;reader.shutdownNow(); }
     boolean back() {
         if(onboarding) return true;
@@ -179,7 +180,7 @@ final class ParentDashboard {
     }
     private void moduleChooser() {
         Spinner spinner=new Spinner(host);java.util.List<String> ids=new java.util.ArrayList<>(),titles=new java.util.ArrayList<>();
-        ids.add("multiplication");titles.add("Таблица умножения");JSONArray modules=LearningStore.modules(host);
+        JSONArray modules=LearningStore.topics(host);
         for(int i=0;i<modules.length();i++){JSONObject m=modules.optJSONObject(i);ids.add(m.optString("id"));titles.add(m.optString("title"));}
         spinner.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,titles));
         spinner.setSelection(Math.max(0,ids.indexOf(progressModule)));content.addView(spinner);
@@ -233,10 +234,12 @@ final class ParentDashboard {
         LinearLayout selection=card("Направления занятий");
         selection.addView(text("Возраст — рекомендация, не ограничение. Можно выбрать знакомые темы или начать с более простых. Каждый модуль содержит начальный набор заданий, а не полный школьный курс.",14,UiStyle.SECONDARY,false));
         java.util.Map<String,CheckBox> checks=new java.util.LinkedHashMap<>();
-        CheckBox multiplication=new CheckBox(host);multiplication.setText("Таблица умножения · от 7 лет");selection.addView(multiplication);checks.put("multiplication",multiplication);
-        JSONArray available=LearningStore.modules(host);java.util.Set<String> chosen=LearningStore.selected(host);
-        for(int i=0;i<available.length();i++){
-            JSONObject entry=available.optJSONObject(i);CheckBox check=new CheckBox(host);check.setText(entry.optString("title")+" · от "+entry.optInt("minAge")+" лет");check.setTextColor(UiStyle.TEXT);check.setMinHeight(dp(48));
+        CheckBox multiplication=new CheckBox(host);multiplication.setText("Таблица умножения · от 7 лет");multiplication.setTextColor(UiStyle.TEXT);multiplication.setMinHeight(dp(48));checks.put("multiplication",multiplication);
+        JSONArray available=LearningStore.modules(host);JSONArray ordered=LearningStore.topics(host);java.util.Set<String> chosen=LearningStore.selected(host);
+        for(int i=0;i<ordered.length();i++){
+            JSONObject entry=ordered.optJSONObject(i);
+            if("multiplication".equals(entry.optString("id"))){selection.addView(multiplication);continue;}
+            CheckBox check=new CheckBox(host);check.setText(entry.optString("title")+" · от "+entry.optInt("minAge")+" лет");check.setTextColor(UiStyle.TEXT);check.setMinHeight(dp(48));
             selection.addView(check);selection.addView(text(entry.optString("description"),13,UiStyle.SECONDARY,false));checks.put(entry.optString("id"),check);
         }
         for(java.util.Map.Entry<String,CheckBox> e:checks.entrySet())e.getValue().setChecked(chosen.contains(e.getKey()));
@@ -309,6 +312,18 @@ final class ParentDashboard {
         Button next=button(recent,"Более ранние",true,()->{page++;render();});next.setEnabled((page+1)*30<QuestionStore.progress(host,0).optInt("period_answers"));
     }
     private void settings() {
+        LinearLayout appearance=card("Оформление");
+        appearance.addView(text("Выберите тему приложения. Настройка применяется к занятиям, родительскому режиму и экрану напоминания.",14,UiStyle.SECONDARY,false));
+        RadioGroup themes=new RadioGroup(host);String[] modes={"system","light","dark"},names={"Как на устройстве","Светлая","Тёмная"};
+        for(int i=0;i<modes.length;i++){
+            RadioButton option=new RadioButton(host);option.setId(i+1);option.setText(names[i]);option.setTextColor(UiStyle.TEXT);option.setMinHeight(dp(48));themes.addView(option);
+            if(modes[i].equals(UiStyle.mode(host)))themes.check(i+1);
+        }
+        appearance.addView(themes);
+        themes.setOnCheckedChangeListener((group,id)->{
+            String selected=modes[id-1];if(selected.equals(UiStyle.mode(host)))return;
+            UiStyle.saveMode(host,selected);actions.themeChanged();
+        });
         LinearLayout protection=card("Работа приложения");
         protection.addView(text(actions.protectionStatus(),15,UiStyle.SECONDARY,false));
         button(protection,"Разрешения и фоновая работа",true,()->actions.permissions());

@@ -62,9 +62,6 @@ public class BlockerOverlay {
     private Handler uiHandler;
 
     // Цвета
-    private static final int COLOR_BG = UiStyle.BACKGROUND;
-    private static final int COLOR_ACCENT = UiStyle.BLUE;
-    private static final int COLOR_SUB = UiStyle.SECONDARY;
 
     private LinearLayout panel;
     private boolean shown = false;
@@ -209,9 +206,10 @@ public class BlockerOverlay {
      * Кнопки «Родительский режим» — тоже НЕТ.
      */
     private void buildPanel() {
+        UiStyle.configure(context);
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(COLOR_BG);
+        panel.setBackgroundColor(UiStyle.BACKGROUND);
         panel.setPadding(UiStyle.dp(context,28),UiStyle.dp(context,48),UiStyle.dp(context,28),UiStyle.dp(context,32));
         panel.setGravity(Gravity.CENTER);
 
@@ -220,7 +218,7 @@ public class BlockerOverlay {
         title.setText("Пора немного позаниматься");
         title.setTextSize(30);
         UiStyle.text(title,true);
-        title.setTextColor(COLOR_ACCENT);
+        title.setTextColor(UiStyle.BLUE);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0,0,0,UiStyle.dp(context,16));
         panel.addView(title);
@@ -229,7 +227,7 @@ public class BlockerOverlay {
         TextView sub = new TextView(context);
         sub.setText("Реши пример, чтобы вернуть доступ к телефону.");
         sub.setTextSize(20);
-        sub.setTextColor(COLOR_SUB);
+        sub.setTextColor(UiStyle.SECONDARY);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0,UiStyle.dp(context,16),0,UiStyle.dp(context,32));
         panel.addView(sub);

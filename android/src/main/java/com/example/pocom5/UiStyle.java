@@ -13,18 +13,47 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Shared light design for the application and the service-owned overlay. */
+/** Shared palette for the activity and service-owned overlay. */
 final class UiStyle {
-    static final int BACKGROUND = Color.rgb(242, 247, 255);
-    static final int SURFACE = Color.WHITE;
-    static final int BLUE = Color.rgb(24, 91, 205);
-    static final int PALE_BLUE = Color.rgb(229, 239, 255);
-    static final int BORDER = Color.rgb(207, 222, 244);
-    static final int TEXT = Color.rgb(22, 43, 73);
-    static final int SECONDARY = Color.rgb(78, 100, 129);
-    static final int SUCCESS = Color.rgb(21, 117, 85);
-    static final int ERROR = Color.rgb(182, 37, 62);
-    static final int WARNING = Color.rgb(145, 87, 9);
+    static int BACKGROUND = Color.rgb(242, 247, 255);
+    static int SURFACE = Color.WHITE;
+    static int BLUE = Color.rgb(24, 91, 205);
+    static int PALE_BLUE = Color.rgb(229, 239, 255);
+    static int BORDER = Color.rgb(207, 222, 244);
+    static int TEXT = Color.rgb(22, 43, 73);
+    static int SECONDARY = Color.rgb(78, 100, 129);
+    static int SUCCESS = Color.rgb(21, 117, 85);
+    static int ERROR = Color.rgb(182, 37, 62);
+    static int WARNING = Color.rgb(145, 87, 9);
+
+    static int PRIMARY = BLUE;
+    private static boolean dark,configured;
+    static String mode(Context c) {return c.getSharedPreferences("appearance",0).getString("theme","system");}
+    static void saveMode(Context c,String mode) {
+        if(!mode.equals("system")&&!mode.equals("light")&&!mode.equals("dark"))throw new IllegalArgumentException();
+        c.getSharedPreferences("appearance",0).edit().putString("theme",mode).apply();
+    }
+    static boolean isDark(Context c) {
+        String mode=mode(c);
+        return "dark".equals(mode)||("system".equals(mode)&&(c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES);
+    }
+    static void configure(Context c) {
+        boolean resolved=isDark(c);
+        if(configured&&dark==resolved)return;
+        dark=resolved;configured=true;
+        BACKGROUND=Color.parseColor(dark?"#0E1726":"#F2F7FF");
+        SURFACE=Color.parseColor(dark?"#17243A":"#FFFFFF");
+        BLUE=Color.parseColor(dark?"#91BBFF":"#185BCD");
+        PRIMARY=Color.parseColor(dark?"#2466CC":"#185BCD");
+        PALE_BLUE=Color.parseColor(dark?"#203653":"#E5EFFF");
+        BORDER=Color.parseColor(dark?"#3A506C":"#CFDEF4");
+        TEXT=Color.parseColor(dark?"#EEF4FF":"#162B49");
+        SECONDARY=Color.parseColor(dark?"#B4C4DB":"#4E6481");
+        SUCCESS=Color.parseColor(dark?"#7EDDB5":"#157555");
+        ERROR=Color.parseColor(dark?"#FF99AC":"#B6253E");
+        WARNING=Color.parseColor(dark?"#F3CF7D":"#915709");
+    }
+    static int theme(Context c) {configure(c);return dark?R.style.AppTheme_Dark:R.style.AppTheme_Modern;}
 
     static int dp(Context context, float value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
@@ -49,7 +78,7 @@ final class UiStyle {
         Context context = button.getContext();
         StateListDrawable backgrounds = new StateListDrawable();
         backgrounds.addState(new int[]{-android.R.attr.state_enabled}, surface(context, PALE_BLUE, 0, 16));
-        backgrounds.addState(new int[]{}, surface(context, secondary ? SURFACE : BLUE, secondary ? BORDER : 0, 16));
+        backgrounds.addState(new int[]{}, surface(context, secondary ? SURFACE : PRIMARY, secondary ? BORDER : 0, 16));
         button.setBackgroundTintList(null);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(secondary ? 0x18185BCD : 0x33FFFFFF),
                 backgrounds, surface(context, Color.WHITE, 0, 16)));

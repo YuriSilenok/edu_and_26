@@ -33,15 +33,6 @@ public class MainActivity extends Activity {
 
     private static final String LOG_TAG = "MainActivity";
 
-    private static final int COLOR_BG = UiStyle.BACKGROUND;
-    private static final int COLOR_CARD = UiStyle.SURFACE;
-    private static final int COLOR_ACCENT = UiStyle.BLUE;
-    private static final int COLOR_GREEN = UiStyle.SUCCESS;
-    private static final int COLOR_RED = UiStyle.ERROR;
-    private static final int COLOR_YELLOW = UiStyle.WARNING;
-    private static final int COLOR_TEXT = UiStyle.TEXT;
-    private static final int COLOR_SUB = UiStyle.SECONDARY;
-    private static final int COLOR_DISABLED = UiStyle.PALE_BLUE;
 
     public static volatile long quietUntil = 0;
     public static volatile boolean isActivityVisible = false;
@@ -55,6 +46,14 @@ public class MainActivity extends Activity {
     private volatile int quizGeneration=0;
     private boolean permissionsFromParent=false;
     private long parentAuthenticatedAt=0;
+    private boolean returnToThemeSettings;
+    private static final class ThemeReturn {
+        final long authenticatedAt;
+        ThemeReturn(long value){authenticatedAt=value;}
+    }
+    @Override public Object onRetainNonConfigurationInstance() {
+        return returnToThemeSettings&&parentMode ? new ThemeReturn(parentAuthenticatedAt) : null;
+    }
     private BundledAudio audio;
     private long audioStartedAt=0, audioPausedMs=0;
     private Button btnListenQuestion,btnListenHelp,btnListenFeedback;
@@ -270,12 +269,12 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(content);
 
-        TextView title = makeText("Настройка защиты", 28, COLOR_ACCENT, true);
+        TextView title = makeText("Настройка защиты", 28, UiStyle.BLUE, true);
         TextView sub = makeText(
                 "Чтобы блокировка работала надёжно — даже когда приложение "
               + "свёрнуто, экран выключен или телефон перезагружен — "
               + "выдайте разрешения:",
-                16, COLOR_SUB, false);
+                16, UiStyle.SECONDARY, false);
 
         content.addView(title);
         content.addView(makeSpace(8));
@@ -319,7 +318,7 @@ public class MainActivity extends Activity {
                 + "Названия пунктов зависят от версии системы. Автозапуск подтверждается вами вручную. "
                 + "После принудительной остановки Android не запустит приложение сам — откройте его снова. "
                 + "После перезагрузки разблокируйте телефон. Никакая настройка не гарантирует, что система никогда не завершит процесс.",
-                15,COLOR_SUB,false));
+                15,UiStyle.SECONDARY,false));
         content.addView(makeSpace(24));
 
         Button ok = makeButton("Продолжить");
@@ -376,10 +375,10 @@ public class MainActivity extends Activity {
         row.setLayoutParams(rowParams);
 
         TextView t = makeText((granted ? "✅ " : "⚠️ ") + label,
-                18, granted ? COLOR_GREEN : COLOR_ACCENT, true);
+                18, granted ? UiStyle.SUCCESS : UiStyle.BLUE, true);
         row.addView(t);
 
-        TextView h = makeText(hint, 13, COLOR_SUB, false);
+        TextView h = makeText(hint, 13, UiStyle.SECONDARY, false);
         row.addView(h);
 
         if (!granted) {
@@ -410,23 +409,24 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
+        setTheme(UiStyle.theme(this));
         super.onCreate(savedInstanceState);
 
         audio=new BundledAudio(this);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(COLOR_BG);
+        root.setBackgroundColor(UiStyle.BACKGROUND);
         root.setPadding(UiStyle.dp(this,20),UiStyle.dp(this,16),UiStyle.dp(this,20),UiStyle.dp(this,16));
         android.widget.FrameLayout page = new android.widget.FrameLayout(this);
-        page.setBackgroundColor(COLOR_BG);
+        page.setBackgroundColor(UiStyle.BACKGROUND);
         int width = Math.min(getResources().getDisplayMetrics().widthPixels,UiStyle.dp(this,640));
         page.addView(root,new android.widget.FrameLayout.LayoutParams(width,ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL));
         setContentView(page);
-        getWindow().setStatusBarColor(COLOR_BG);
-        getWindow().setNavigationBarColor(Color.WHITE);
-        int systemUi = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT>=26) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().setStatusBarColor(UiStyle.BACKGROUND);
+        getWindow().setNavigationBarColor(UiStyle.BACKGROUND);
+        int systemUi = UiStyle.isDark(this)?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT>=26 && !UiStyle.isDark(this)) systemUi |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(systemUi);
 
         blocker = new BlockerOverlay(this, new BlockerOverlay.Callbacks() {
@@ -460,6 +460,11 @@ public class MainActivity extends Activity {
 
         if (!ParentGuard.hasPassword(this)) {
             showParentSetup();
+        } else if (getLastNonConfigurationInstance() instanceof ThemeReturn &&
+                android.os.SystemClock.elapsedRealtime()-((ThemeReturn)getLastNonConfigurationInstance()).authenticatedAt<300000L) {
+            parentMode=true;parentAuthenticatedAt=((ThemeReturn)getLastNonConfigurationInstance()).authenticatedAt;
+            openParentWorkspace(!ChildProfile.configured(this));
+            if(ChildProfile.configured(this))parentDashboard.openSettings();
         } else if (!haveAllPermissions()) {
             showPermissionsScreen();
         } else {
@@ -507,8 +512,8 @@ public class MainActivity extends Activity {
         permissionsScreenShowing = false;
         if(!ChildProfile.configured(this)) {
             clearRoot();
-            root.addView(makeText("Настройте занятия ребёнка",26,COLOR_TEXT,true));
-            root.addView(makeText("Родитель выбирает возраст и направления занятий. Прежний прогресс сохранён.",17,COLOR_SUB,false));
+            root.addView(makeText("Настройте занятия ребёнка",26,UiStyle.TEXT,true));
+            root.addView(makeText("Родитель выбирает возраст и направления занятий. Прежний прогресс сохранён.",17,UiStyle.SECONDARY,false));
             root.addView(makeParentButton());
             return;
         }
@@ -539,26 +544,26 @@ public class MainActivity extends Activity {
         permissionsScreenShowing = false;
         clearRoot();
 
-        TextView title = makeText("Родительский контроль", 28, COLOR_ACCENT, true);
+        TextView title = makeText("Родительский контроль", 28, UiStyle.BLUE, true);
         TextView info = makeText(
                 "Таблица умножения, маленькие шаги и понятный прогресс.\n\n"
                         + "Чтобы защитить настройки от случайного изменения, "
                         + "задайте пароль. Приложение станет администратором устройства: "
                         + "обычного администратора можно отключить в настройках Android.",
-                16, COLOR_SUB, false);
+                16, UiStyle.SECONDARY, false);
 
         final EditText password = new EditText(this);
         password.setHint("Придумайте пароль (мин. 4 символа)");
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setTextSize(20);
-        password.setTextColor(COLOR_TEXT);
+        password.setTextColor(UiStyle.TEXT);
         UiStyle.input(password);
 
         final EditText confirm = new EditText(this);
         confirm.setHint("Повторите пароль");
         confirm.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         confirm.setTextSize(20);
-        confirm.setTextColor(COLOR_TEXT);
+        confirm.setTextColor(UiStyle.TEXT);
         UiStyle.input(confirm);
 
         Button ok = makeButton("Установить защиту");
@@ -659,6 +664,7 @@ public class MainActivity extends Activity {
         clearRoot();
         parentDashboard=new ParentDashboard(this,root,new ParentDashboard.Actions() {
             public void leave() {startLocalFlow();}
+            public void themeChanged() {returnToThemeSettings=true;CountdownWidgetProvider.updateAll(MainActivity.this);recreate();}
             public void permissions() {permissionsFromParent=true;showPermissionsScreen();}
             public void password() {showChangePasswordDialog();}
             public void weights() {showAnalytics(0,"all");}
@@ -700,8 +706,8 @@ public class MainActivity extends Activity {
         stopUnlockTicker();
         hideBlockerPanel();
         clearRoot();
-        root.addView(makeText("Выбранные примеры освоены!",28,COLOR_GREEN,true));
-        root.addView(makeText("Все примеры выбранного диапазона имеют нулевой вес. Родитель может расширить диапазон или начать повторение.",18,COLOR_TEXT,false));
+        root.addView(makeText("Выбранные примеры освоены!",28,UiStyle.SUCCESS,true));
+        root.addView(makeText("Все примеры выбранного диапазона имеют нулевой вес. Родитель может расширить диапазон или начать повторение.",18,UiStyle.TEXT,false));
         root.addView(makeParentButton());
         Button close=makeButton("Закрыть");
         close.setOnClickListener(new View.OnClickListener() {
@@ -716,7 +722,7 @@ public class MainActivity extends Activity {
         parentDetailOpen=true;
         permissionsScreenShowing = false;
         clearRoot();
-        root.addView(makeText("Умножение до "+ChildProfile.range(this)+" — веса",22,COLOR_ACCENT,true));
+        root.addView(makeText("Умножение до "+ChildProfile.range(this)+" — веса",22,UiStyle.BLUE,true));
         final JSONArray window = QuestionStore.selection(this);
         int sum = 0;
         java.util.Map<Integer, Integer> selected = new java.util.HashMap<Integer, Integer>();
@@ -727,7 +733,7 @@ public class MainActivity extends Activity {
             selected.put(q.optInt("question_id"),w);
         }
         root.addView(makeText("Выборка: " + window.length() + " вопросов, вес " + sum
-                + ". Вероятность = вес / вес выборки. Нулевые веса исключены.", 14, COLOR_SUB, false));
+                + ". Вероятность = вес / вес выборки. Нулевые веса исключены.", 14, UiStyle.SECONDARY, false));
         LinearLayout filters = new LinearLayout(this);
         String[] keys = {"all", "active", "mastered", "window"};
         String[] labels = {"Все", "В работе", "Освоено", "Сейчас"};
@@ -761,11 +767,11 @@ public class MainActivity extends Activity {
         }
         if (rows.length()==0) body.append("В этой группе пока нет вопросов.");
         ScrollView scroll = new ScrollView(this);
-        TextView details=makeText(body.toString(),16,COLOR_TEXT,false);
+        TextView details=makeText(body.toString(),16,UiStyle.TEXT,false);
         UiStyle.card(details);
         scroll.addView(details);
         root.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f));
-        root.addView(makeText("Страница " + (page+1) + " / " + Math.max(1,(count+99)/100),14,COLOR_SUB,false));
+        root.addView(makeText("Страница " + (page+1) + " / " + Math.max(1,(count+99)/100),14,UiStyle.SECONDARY,false));
         LinearLayout nav = new LinearLayout(this);
         Button prev = makeButton("←"); prev.setEnabled(page>0);
         prev.setOnClickListener(new View.OnClickListener() {
@@ -829,7 +835,7 @@ public class MainActivity extends Activity {
 
                     tvLockedSub = makeText(
                             "Чтобы получить доступ,\nреши примеры без ошибок!",
-                            20, COLOR_SUB, false);
+                            20, UiStyle.SECONDARY, false);
                     tvLockedSub.setGravity(android.view.Gravity.CENTER);
 
                     btnStartQuiz = makeButton("Начать занятия");
@@ -904,7 +910,7 @@ public class MainActivity extends Activity {
                 permissionsScreenShowing = false;
                 errorScreenShowing = false;
                 clearRoot();
-                if (tvLoading == null) tvLoading = makeText("", 22, COLOR_SUB, false);
+                if (tvLoading == null) tvLoading = makeText("", 22, UiStyle.SECONDARY, false);
                 tvLoading.setText(fMsg);
                 root.addView(tvLoading);
             }
@@ -949,19 +955,19 @@ public class MainActivity extends Activity {
         if (!quizPanelBuilt) {
             clearRoot();
             tvUnlock = makeUnlockTimerLabel();
-            tvAnswerTimer = makeText("", 20, COLOR_SUB, true);
+            tvAnswerTimer = makeText("", 20, UiStyle.SECONDARY, true);
             tvAnswerTimer.setGravity(android.view.Gravity.CENTER);
-            tvQuestion = makeText("", 42, COLOR_TEXT, true);
+            tvQuestion = makeText("", 42, UiStyle.TEXT, true);
             tvQuestion.setGravity(android.view.Gravity.CENTER);
             tvQuestion.setMinHeight(UiStyle.dp(this,136));
             tvQuestion.setBackground(UiStyle.surface(this,UiStyle.PALE_BLUE,UiStyle.BORDER,24));
             tvQuestion.setPadding(UiStyle.dp(this,20),UiStyle.dp(this,24),UiStyle.dp(this,20),UiStyle.dp(this,24));
-            tvReward = makeText("", 20, COLOR_ACCENT, true);
+            tvReward = makeText("", 20, UiStyle.BLUE, true);
             tvReward.setGravity(android.view.Gravity.CENTER);
 
             answerInput = new EditText(MainActivity.this);
             answerInput.setHint("Введи ответ");
-            answerInput.setTextColor(COLOR_TEXT);
+            answerInput.setTextColor(UiStyle.TEXT);
             UiStyle.input(answerInput);
             answerInput.setTextSize(28);
             answerInput.setGravity(android.view.Gravity.CENTER);
@@ -1015,8 +1021,8 @@ public class MainActivity extends Activity {
                 }
             });
 
-            tvStatus = makeText(" ", 18, COLOR_SUB, false);
-            tvNextHint = makeText("", 18, COLOR_ACCENT, true);
+            tvStatus = makeText(" ", 18, UiStyle.SECONDARY, false);
+            tvNextHint = makeText("", 18, UiStyle.BLUE, true);
             tvNextHint.setGravity(android.view.Gravity.CENTER);
             tvNextHint.setVisibility(View.GONE);
 
@@ -1092,7 +1098,7 @@ public class MainActivity extends Activity {
         if (answerInput != null) answerInput.setText("");
         if (tvStatus != null) {
             tvStatus.setText("");
-            tvStatus.setTextColor(COLOR_SUB);
+            tvStatus.setTextColor(UiStyle.SECONDARY);
         }
         if (tvNextHint != null) {
             tvNextHint.setText("");
@@ -1159,12 +1165,12 @@ public class MainActivity extends Activity {
                 if (tvAnswerTimer != null) {
                     String text = String.format(java.util.Locale.US, "⏱ %.1f с", elapsedSec);
                     if (elapsedSec > t2) {
-                        tvAnswerTimer.setTextColor(COLOR_RED);
+                        tvAnswerTimer.setTextColor(UiStyle.ERROR);
                         text += "  (время вышло)";
                     } else if (elapsedSec > t1) {
-                        tvAnswerTimer.setTextColor(COLOR_YELLOW);
+                        tvAnswerTimer.setTextColor(UiStyle.WARNING);
                     } else {
-                        tvAnswerTimer.setTextColor(COLOR_SUB);
+                        tvAnswerTimer.setTextColor(UiStyle.SECONDARY);
                     }
                     tvAnswerTimer.setText(text);
                 }
@@ -1228,7 +1234,7 @@ public class MainActivity extends Activity {
                         btnNextAfterTimeout.setVisibility(View.GONE);
                     }
                     if (tvStatus != null) {
-                        tvStatus.setTextColor(COLOR_RED);
+                        tvStatus.setTextColor(UiStyle.ERROR);
                         tvStatus.setText("⏰ Время вышло. Вес вопроса +1");
                     }
                 } catch (Exception ignored) { }
@@ -1369,11 +1375,11 @@ public class MainActivity extends Activity {
                 public void run() {
                 if(ticket!=quizGeneration || isFinishing()) return;
                     if (correct) {
-                        tvStatus.setTextColor(COLOR_GREEN);
+                        tvStatus.setTextColor(UiStyle.SUCCESS);
                         tvStatus.setText("✅ Верно! +" + fEarned + " минут");
                         if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
                     } else {
-                        tvStatus.setTextColor(COLOR_RED);
+                        tvStatus.setTextColor(UiStyle.ERROR);
                         tvStatus.setText("❌ Неверно. Правильный ответ: " + correctAnswer);
                     }
                     if (tvUnlock != null) updateUnlockTimerUi();
@@ -1487,9 +1493,9 @@ public class MainActivity extends Activity {
 
                 if (!unlockedScreenBuilt) {
                     clearRoot();
-                    tvUnlockedTitle = makeText("🎉 Доступ разрешён!", 30, COLOR_GREEN, true);
-                    tvUnlockedSub = makeText("Каждый верный ответ прибавляет минуты (зависит от веса вопроса).", 18, COLOR_SUB, false);
-                    tvUnlock = makeText("--:--", 40, COLOR_ACCENT, true);
+                    tvUnlockedTitle = makeText("🎉 Доступ разрешён!", 30, UiStyle.SUCCESS, true);
+                    tvUnlockedSub = makeText("Каждый верный ответ прибавляет минуты (зависит от веса вопроса).", 18, UiStyle.SECONDARY, false);
+                    tvUnlock = makeText("--:--", 40, UiStyle.BLUE, true);
                     updateUnlockTimerUi();
 
                     btnSolve = makeButton("Решать задачи");
@@ -1544,7 +1550,7 @@ public class MainActivity extends Activity {
                 lastErrorMsg = msg;
 
                 if (!errorScreenBuilt) {
-                    tvErrorText = makeText("", 20, COLOR_RED, false);
+                    tvErrorText = makeText("", 20, UiStyle.ERROR, false);
                     btnErrorRetry = makeButton("Повторить");
                     btnErrorRetry.setOnClickListener(new View.OnClickListener() {
                         public void onClick(View v) {
@@ -1691,7 +1697,7 @@ public class MainActivity extends Activity {
                 if (tvNextHint == null) return;
                 long s = Math.max(1, (totalMs + 999) / 1000);
                 tvNextHint.setText("⏱ Следующий вопрос через " + s + " с");
-                tvNextHint.setTextColor(COLOR_ACCENT);
+                tvNextHint.setTextColor(UiStyle.BLUE);
                 tvNextHint.setVisibility(View.VISIBLE);
             }
         });
@@ -1775,10 +1781,10 @@ public class MainActivity extends Activity {
                 long m = left / 60000;
                 long s = (left % 60000) / 1000;
                 tvUnlock.setText("⏳ Заблокируется через " + String.format("%d:%02d", m, s));
-                tvUnlock.setTextColor(COLOR_ACCENT);
+                tvUnlock.setTextColor(UiStyle.BLUE);
             } else {
                 tvUnlock.setText("🔒 Телефон заблокирован");
-                tvUnlock.setTextColor(COLOR_RED);
+                tvUnlock.setTextColor(UiStyle.ERROR);
             }
         }
 
@@ -1789,7 +1795,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView makeUnlockTimerLabel() {
-        TextView t = makeText("", 18, COLOR_SUB, true);
+        TextView t = makeText("", 18, UiStyle.SECONDARY, true);
         t.setTextSize(18);
         return t;
     }

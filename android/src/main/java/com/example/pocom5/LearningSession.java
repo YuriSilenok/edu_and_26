@@ -23,10 +23,10 @@ final class LearningSession {
         if(closed)return;generation++;audio.stop();handler.removeCallbacksAndMessages(null);module=null;question=null;
         LinearLayout body=page("Мои занятия");Set<String> selected=LearningStore.selected(host);
         body.addView(text("Выбери занятие. Задание можно послушать по кнопке 🔊.",17));
-        if(selected.contains("multiplication"))button(body,"Таблица умножения",()->{close();actions.multiplication();});
-        JSONArray ms=LearningStore.modules(host);int available=selected.contains("multiplication")?1:0;
+        JSONArray ms=LearningStore.topics(host);int available=0;
         for(int i=0;i<ms.length();i++){
             JSONObject m=ms.optJSONObject(i);if(!selected.contains(m.optString("id")))continue;available++;
+            if("multiplication".equals(m.optString("id"))){button(body,m.optString("title"),()->{close();actions.multiplication();});continue;}
             button(body,m.optString("title"),()->{module=m;next();});
             button(body,"🔊 О занятии",()->play("module_"+m.optString("id")));
             body.addView(text(m.optString("description"),14));

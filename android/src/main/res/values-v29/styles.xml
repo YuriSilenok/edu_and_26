@@ -3,4 +3,20 @@
     <style name="AppTheme.Modern" parent="AppTheme">
         <item name="android:forceDarkAllowed">false</item>
     </style>
+    <style name="AppTheme.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#91BBFF</item>
+        <item name="android:colorControlActivated">#91BBFF</item>
+        <item name="android:windowBackground">#0E1726</item>
+        <item name="android:colorBackground">#0E1726</item>
+        <item name="android:colorBackgroundFloating">#17243A</item>
+        <item name="android:statusBarColor">#0E1726</item>
+        <item name="android:navigationBarColor">#0E1726</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">#EEF4FF</item>
+        <item name="android:textColorSecondary">#B4C4DB</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
 </resources>
