@@ -11,7 +11,7 @@ def convert(modules):
             if module['id']=='english' and 'перевод' in q['prompt'].lower():continue
             expected=q.get('expectedAnswer',q['options'][q['answer']])
             numbers={'ноль':'0','один':'1','одна':'1','два':'2','две':'2','три':'3','четыре':'4','пять':'5'}
-            if q['prompt'].startswith('Сколько') and expected in numbers:
+            if re.search(r'\bсколько\b',q['prompt'],re.IGNORECASE) and expected in numbers:
                 q['answerMode']='number';q['expectedAnswer']=numbers[expected];q['acceptedAnswers']=[numbers[expected]];continue
             drawings=q.get('optionDrawings',[None]*len(q['options']))
             if module['id']=='vocabulary':

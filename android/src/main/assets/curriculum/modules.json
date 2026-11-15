@@ -38650,19 +38650,17 @@
         "id": "reading_5",
         "prompt": "На ветке сидели три воробья. Два улетели.\nСколько воробьёв осталось на ветке?",
         "options": [
+          "один",
           "три",
-          "Ни один из предложенных ответов",
-          "два",
-          "один"
+          "два"
         ],
-        "answer": 3,
+        "answer": 0,
         "explanation": "Правильный ответ: один.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
-        "expectedAnswer": "один",
+        "answerMode": "number",
+        "expectedAnswer": "1",
         "acceptedAnswers": [
-          "один",
           "1"
         ]
       },
