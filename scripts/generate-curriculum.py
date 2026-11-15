@@ -177,6 +177,8 @@ for id,rows in extras.items():
 
 from curriculum_extension import extend
 extend(modules,q,numeric)
+from curriculum_drawings import convert
+convert(modules)
 
 (ROOT/'android/src/main/assets/curriculum/modules.json').write_text(json.dumps(modules,ensure_ascii=False,indent=2),encoding='utf-8')
 print(f'Authored {len(modules)} modules, {sum(len(m["questions"]) for m in modules)} questions.')

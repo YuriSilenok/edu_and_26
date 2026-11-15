@@ -78,7 +78,6 @@ public class MainActivity extends Activity {
     private boolean quizPanelBuilt = false;
     private Button btnSubmitQuiz;
     private Button btnBonusDone;
-    private Button btnParentQuiz;
     private Button btnNextAfterTimeout;
 
     private Handler answerTimerHandler;
@@ -91,7 +90,13 @@ public class MainActivity extends Activity {
     private Handler unlockTickerHandler;
     private Runnable unlockTickerTask;
     private boolean onUnlockedScreen = false;
-    private LearningSession learningSession;
+    private LinearLayout questionOptions;
+    private TextView questionVisual,questionTopic,selectedAnswer;
+    private GeometryArt.Visual questionDrawing;
+    private Button memoryReady;
+    private int selectedChoice=-1;
+    private boolean questionScreenShowing;
+    private double questionTimeMark1,questionTimeMark2;
 
     private Handler countdownHandler;
     private Runnable countdownTask;
@@ -480,9 +485,6 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if(learningSession!=null) {
-            closeLearning();applyLocalStateAndShow();return;
-        }
         if(parentMode) {
             if(parentDetailOpen) {openParentWorkspace(false);return;}
             if(permissionsScreenShowing) {permissionsFromParent=false;openParentWorkspace(false);return;}
@@ -497,11 +499,13 @@ public class MainActivity extends Activity {
             toast("Нажмите «Решать дальше»");
             return;
         }
+        if(questionScreenShowing){finishBonusQuiz();return;}
         super.onBackPressed();
     }
 
     private void startLocalFlow() {
-        closeLearning();
+        questionScreenShowing=false;
+        
         quietUntil=System.currentTimeMillis()+5000L;
         leaveParentWorkspace();
         permissionsScreenShowing = false;
@@ -639,7 +643,8 @@ public class MainActivity extends Activity {
         parentMode=false;
     }
     private void openParentWorkspace(final boolean onboarding) {
-        closeLearning();
+        questionScreenShowing=false;
+        
         quizGeneration++;
         penaltyActive=false;expiredLocked=false;
         parentDetailOpen=false;
@@ -692,6 +697,7 @@ public class MainActivity extends Activity {
     }
 
     private void showCompleted() {
+        questionScreenShowing=false;
         answering=false;
         onUnlockedScreen=false;
         permissionsScreenShowing=false;
@@ -794,6 +800,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyAccessScreen() {
+        questionScreenShowing=false;
         if(!LearningStore.hasQuestions(this)){showCompleted();return;}
         startUnlockTicker();
         if (unlockUntil > System.currentTimeMillis()) {
@@ -863,28 +870,8 @@ public class MainActivity extends Activity {
         startQuestions(bonus, false);
     }
 
-    private void closeLearning() {
-        if(learningSession!=null) {learningSession.close();learningSession=null;}
-    }
-    private void showLearningQuestion(JSONObject question) {
-        closeLearning();quizGeneration++;answering=false;onUnlockedScreen=false;
-        stopAnswerTimer();stopNextQuestionCountdown();stopUnlockTicker();clearRoot();
-        android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-        if(keyboard!=null)keyboard.hideSoftInputFromWindow(root.getWindowToken(),0);
-        learningSession=new LearningSession(this,root,new LearningSession.Actions(){
-            public void next(){closeLearning();startQuestions(bonusQuiz);}
-            public void parent(){askPassword("Введите пароль родителя",()->showParentalPanel());}
-            public void home(){closeLearning();applyLocalStateAndShow();}
-            public void reward(int minutes){
-                if(minutes<=0)return;
-                unlockUntil=Math.max(LocalUnlock.get(MainActivity.this),System.currentTimeMillis())+minutes*60000L;
-                LocalUnlock.set(MainActivity.this,unlockUntil);AccessState.setUnlockUntil(MainActivity.this,unlockUntil);
-            }
-        });
-        learningSession.show(question);
-    }
     private void startQuestions(final boolean bonus, final boolean retried) {
-        closeLearning();answering=false;stopAnswerTimer();stopNextQuestionCountdown();
+        answering=false;stopAnswerTimer();stopNextQuestionCountdown();
         final int ticket=++quizGeneration;
         new Thread(()->{
             try{
@@ -940,6 +927,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderQuestion() {
+        questionScreenShowing=true;onUnlockedScreen=false;
         permissionsScreenShowing = false;
         errorScreenShowing = false;
         stopNextQuestionCountdown();
@@ -949,8 +937,7 @@ public class MainActivity extends Activity {
 
         JSONObject q = questions.optJSONObject(curIndex);
         if (q == null) { showError("Ошибка: вопрос не найден"); return; }
-        if(!"multiplication".equals(q.optString("module_id","multiplication"))){showLearningQuestion(q);return;}
-        closeLearning();
+        
 
         if (!quizPanelBuilt) {
             clearRoot();
@@ -974,7 +961,7 @@ public class MainActivity extends Activity {
             answerInput.setPadding(UiStyle.dp(this,10),UiStyle.dp(this,8),UiStyle.dp(this,10),UiStyle.dp(this,8));
             answerInput.setGravity(android.view.Gravity.CENTER);
             answerInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-            answerInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+            answerInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             answerInput.setSingleLine(true);
             answerInput.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
                 public boolean onEditorAction(android.widget.TextView v, int actionId, KeyEvent event) {
@@ -1001,6 +988,9 @@ public class MainActivity extends Activity {
             LinearLayout answerRow=new LinearLayout(this);
             answerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
             answerRow.addView(answerInput,new LinearLayout.LayoutParams(0,-2,1));
+            selectedAnswer=makeText("Выберите вариант",16,UiStyle.SECONDARY,false);selectedAnswer.setSingleLine(true);
+            selectedAnswer.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            answerRow.addView(selectedAnswer,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(UiStyle.dp(this,126),-2);
             sendParams.leftMargin=UiStyle.dp(this,8);answerRow.addView(btnSubmitQuiz,sendParams);
             answersPanel.addView(answerRow);
@@ -1013,7 +1003,7 @@ public class MainActivity extends Activity {
             });
             answersPanel.addView(btnNextAfterTimeout);
 
-            btnBonusDone = makeButton("Готово");
+            btnBonusDone = makeButton("Завершить");
             btnBonusDone.setTextSize(18);
             UiStyle.compactButton(btnBonusDone,true);
             btnBonusDone.setOnClickListener(new View.OnClickListener() {
@@ -1031,10 +1021,16 @@ public class MainActivity extends Activity {
             tvNextHint.setGravity(android.view.Gravity.CENTER);
             tvNextHint.setVisibility(View.GONE);
 
-            btnParentQuiz = makeParentButton();
+            questionTopic=makeText("",14,UiStyle.BLUE,true);
+            questionVisual=makeText("",32,UiStyle.TEXT,true);questionVisual.setGravity(android.view.Gravity.CENTER);
+            questionDrawing=new GeometryArt.Visual(this);
+            questionOptions=new LinearLayout(this);questionOptions.setOrientation(LinearLayout.VERTICAL);
+            memoryReady=makeButton("Запомнил — выбрать ответ");UiStyle.compactButton(memoryReady,true);
+            memoryReady.setOnClickListener(v->{if(!answering)return;questionVisual.setVisibility(View.GONE);questionDrawing.setVisibility(View.GONE);questionOptions.setVisibility(View.VISIBLE);memoryReady.setVisibility(View.GONE);});
 
             quizPanelBuilt = true;
         }
+        configureQuestion(q);
         layoutQuestion();
 
         int minutes = questionRewardMinutes(q);
@@ -1045,8 +1041,8 @@ public class MainActivity extends Activity {
             answerInput.setVisibility(View.VISIBLE);
         } catch (Exception ignored) { }
 
-        tvQuestion.setText(q.optString("text"));
-        answerInput.setVisibility(View.VISIBLE);
+        tvQuestion.setText(q.optString("text",q.optString("prompt")));
+        answerInput.setVisibility(isChoiceQuestion(q)?View.GONE:View.VISIBLE);
         btnSubmitQuiz.setVisibility(View.VISIBLE);
 
         tvReward.setText("+ " + minutes + " мин за верный ответ");
@@ -1061,16 +1057,10 @@ public class MainActivity extends Activity {
             tvNextHint.setVisibility(View.GONE);
         }
 
-        if (btnBonusDone.getParent() == null && bonusQuiz) {
-            answersPanel.addView(btnBonusDone);
-        } else if (btnBonusDone.getParent() != null && !bonusQuiz) {
-            answersPanel.removeView(btnBonusDone);
-        }
-
         answering = true;
         startAnswerTimer();
 
-        {
+        if(!isChoiceQuestion(q)) {
             answerInput.requestFocus();
             answerInput.post(new Runnable() {
                 public void run() {
@@ -1086,13 +1076,60 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isChoiceQuestion(JSONObject q) {
+        return q!=null&&!"multiplication".equals(q.optString("module_id","multiplication"));
+    }
+    private void configureQuestion(JSONObject q) {
+        boolean choice=isChoiceQuestion(q);selectedChoice=-1;
+        double[] marks=choice?LearningStore.timeMarks(this,q.optString("module_id")):
+            new double[]{QuestionStore.getTimeMark1(this),QuestionStore.getTimeMark2(this)};
+        questionTimeMark1=marks[0];questionTimeMark2=marks[1];
+        JSONObject module=choice?LearningStore.find(this,q.optString("module_id")):null;
+        questionTopic.setText(choice?module.optString("title"):"Таблица умножения");
+        tvQuestion.setTextSize(choice?20:34);
+        selectedAnswer.setText("Выберите вариант");selectedAnswer.setVisibility(choice?View.VISIBLE:View.GONE);
+        questionOptions.removeAllViews();questionOptions.setVisibility(choice?View.VISIBLE:View.GONE);
+        questionVisual.setText(q.optString("visual"));
+        questionVisual.setVisibility(choice&&!q.optString("visual").isEmpty()?View.VISIBLE:View.GONE);
+        questionDrawing.bind(q.optJSONObject("drawing"));questionDrawing.setVisibility(q.has("drawing")?View.VISIBLE:View.GONE);
+        memoryReady.setVisibility(View.GONE);memoryReady.setEnabled(true);btnSubmitQuiz.setEnabled(true);answerInput.setEnabled(true);btnBonusDone.setEnabled(true);
+        if(!choice)return;
+        android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+        if(keyboard!=null)keyboard.hideSoftInputFromWindow(root.getWindowToken(),0);
+        JSONArray options=q.optJSONArray("options");
+        for(int i=0;i<options.length();i++){
+            final int index=i;String label=options.optString(i);
+            JSONArray drawings=q.optJSONArray("optionDrawings");JSONObject drawing=drawings==null?null:drawings.optJSONObject(i);
+            Button option=drawing==null?new Button(this):new GeometryArt.Option(this,drawing);
+            option.setText(drawing==null?(i+1)+". "+label:"");option.setContentDescription(label);UiStyle.compactButton(option,true);
+            option.setOnClickListener(v->{
+                if(!answering)return;selectedChoice=index;selectedAnswer.setText(options.optString(index));
+                for(int j=0;j<questionOptions.getChildCount();j++){
+                    View item=questionOptions.getChildAt(j);item.setBackground(UiStyle.surface(this,j==index?UiStyle.PALE_BLUE:UiStyle.SURFACE,j==index?UiStyle.BLUE:UiStyle.BORDER,16));
+                    item.setSelected(j==index);
+                }
+            });
+            questionOptions.addView(option);
+        }
+        if(q.optBoolean("memory")){
+            questionOptions.setVisibility(View.GONE);memoryReady.setVisibility(View.VISIBLE);
+        }
+    }
+    private void setQuestionControlsEnabled(boolean enabled) {
+        if(btnSubmitQuiz!=null)btnSubmitQuiz.setEnabled(enabled);
+        if(btnBonusDone!=null)btnBonusDone.setEnabled(enabled);
+        if(answerInput!=null)answerInput.setEnabled(enabled);
+        if(memoryReady!=null)memoryReady.setEnabled(enabled);
+        if(questionOptions!=null)for(int i=0;i<questionOptions.getChildCount();i++)questionOptions.getChildAt(i).setEnabled(enabled);
+    }
+
     private void startAnswerTimer() {
         stopAnswerTimer();
         answerTimerStartMs = android.os.SystemClock.elapsedRealtime();
         answerTimerExpired = false;
 
-        final double t1 = QuestionStore.getTimeMark1(this);
-        final double t2 = QuestionStore.getTimeMark2(this);
+        final double t1 = questionTimeMark1;
+        final double t2 = questionTimeMark2;
 
         answerTimerHandler = new Handler(Looper.getMainLooper());
         answerTimerTask = new Runnable() {
@@ -1101,7 +1138,7 @@ public class MainActivity extends Activity {
                 double elapsedSec = getCurrentAnswerSeconds();
 
                 if (tvAnswerTimer != null) {
-                    String text = String.format(java.util.Locale.US, "⏱ %.1f с", elapsedSec);
+                    String text = String.format(java.util.Locale.getDefault(), "⏱ Осталось %.1f с", Math.max(0,t2-elapsedSec));
                     if (elapsedSec > t2) {
                         tvAnswerTimer.setTextColor(UiStyle.ERROR);
                         text += "  (время вышло)";
@@ -1150,14 +1187,10 @@ public class MainActivity extends Activity {
 
         final double seconds = getCurrentAnswerSeconds();
         final JSONObject q = questions.optJSONObject(curIndex);
-        final int qid = (q == null) ? -1 : q.optInt("question_id", -1);
+        stopAnswerTimer();setQuestionControlsEnabled(false);
 
         // Штрафная пауза — как при неверном ответе: «новый вес» секунд.
-        int newWeight = 1;
-        if (qid > 0) {
-            newWeight = QuestionStore.computeWeightAfter(
-                    this, qid, false, seconds, true);
-        }
+        int newWeight=Math.min(1000,(q==null?0:q.optInt("weight",5))+1);
         final long fMsPause = Math.max(1000L, newWeight * 1000L);
 
         runOnUiThread(new Runnable() {
@@ -1183,15 +1216,15 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    answerOffline(q, "", seconds, true);
-                } catch (Exception ignored) { }
+                JSONObject saved=answerOffline(q,"",seconds,true);
+                if(saved==null){showAnswerSaveError(ticket);return;}
                 try { Thread.sleep(fMsPause); } catch (Exception e) { }
                 if(ticket!=quizGeneration || isFinishing()) return;
                 penaltyActive = false;
                 setPenaltyButtonsLocked(false);
                 runOnUiThread(new Runnable() {
                     public void run() {
+                        if(ticket!=quizGeneration||isFinishing())return;
                         stopNextQuestionCountdown();
                         // ...а уже после неё показываем кнопку «Решать дальше».
                         if (btnNextAfterTimeout != null) {
@@ -1231,21 +1264,24 @@ public class MainActivity extends Activity {
 
     private void submitAnswerText() {
         if (!answering) return;
-        if(answerInput==null || answerInput.getText().toString().trim().isEmpty()){if(answerInput!=null)answerInput.setError("Введи ответ");return;}
+        JSONObject current=questions.optJSONObject(curIndex);
+        if(isChoiceQuestion(current)){
+            if(selectedChoice<0){toast("Выберите вариант ответа");return;}
+        }else if(answerInput==null || answerInput.getText().toString().trim().isEmpty()){if(answerInput!=null)answerInput.setError("Введи ответ");return;}
         final double seconds = getCurrentAnswerSeconds();
-        if(seconds>QuestionStore.getTimeMark2(this)) {answerTimerExpired=true;onAnswerTimeExpired();return;}
+        if(seconds>questionTimeMark2) {answerTimerExpired=true;onAnswerTimeExpired();return;}
         answering = false;
         final int ticket=quizGeneration;
-        stopAnswerTimer();
+        stopAnswerTimer();setQuestionControlsEnabled(false);
 
-        final String text = answerInput != null ? answerInput.getText().toString().trim() : "";
+        final String text = isChoiceQuestion(current)?String.valueOf(selectedChoice):(answerInput != null ? answerInput.getText().toString().trim() : "");
         final JSONObject q = questions.optJSONObject(curIndex);
 
         new Thread(new Runnable() {
             public void run() {
                 JSONObject local = answerOffline(q, text, seconds, false);
                 if (local == null) {
-                    showError("Не удалось проверить ответ:\nвопрос не найден в локальной базе");
+                    showAnswerSaveError(ticket);
                     return;
                 }
                 handleAnswer(local,ticket);
@@ -1401,9 +1437,22 @@ public class MainActivity extends Activity {
 
     private int questionRewardMinutes(JSONObject q) { return QuestionStore.rewardMinutes(this,q); }
     private JSONObject pickOfflineQuestion() { return LearningStore.pickCombined(this); }
+    private void showAnswerSaveError(final int ticket) {
+        runOnUiThread(()->{
+            if(ticket!=quizGeneration||isFinishing())return;
+            penaltyActive=false;expiredLocked=false;stopAnswerTimer();stopNextQuestionCountdown();
+            showError("Не удалось сохранить ответ. Данные не сброшены. Нажмите «Повторить», чтобы продолжить.");
+        });
+    }
     private JSONObject answerOffline(JSONObject question,String text,double seconds,boolean expired) {
         try {
-            return QuestionStore.recordAnswer(this,question.optInt("question_id"),text,seconds,expired);
+            if(!isChoiceQuestion(question))return QuestionStore.recordAnswer(this,question.optInt("question_id"),text,seconds,expired);
+            int index=-1;try{index=Integer.parseInt(text);}catch(NumberFormatException ignored){}
+            JSONObject module=LearningStore.find(this,question.optString("module_id"));
+            JSONObject result=LearningStore.answer(this,module,question,index,seconds,expired);
+            return new JSONObject().put("is_correct",result.optBoolean("correct")).put("expired",result.optBoolean("expired"))
+                .put("correct_answer",question.optJSONArray("options").optString(question.optInt("answer")))
+                .put("answer_result",new JSONObject().put("added_minutes",result.optInt("minutes")).put("new_weight",result.optInt("weight")));
         } catch (Exception e) {
             Log.e(LOG_TAG,"Local answer failed",e);
             return null;
@@ -1504,7 +1553,7 @@ public class MainActivity extends Activity {
         root.removeAllViews();
         View[] cached = {tvUnlock,tvLockedTitle,tvLockedSub,btnStartQuiz,btnParentLocked,
                 tvUnlockedTitle,tvUnlockedSub,tvCountdownBig,btnSolve,btnClose,btnParentUnlocked,
-                tvQuestion,tvReward,tvStatus,tvNextHint,tvAnswerTimer,answersPanel,btnParentQuiz,
+                tvQuestion,tvReward,tvStatus,tvNextHint,tvAnswerTimer,answersPanel,questionOptions,questionVisual,questionDrawing,questionTopic,memoryReady,btnBonusDone,
                 tvErrorText,btnErrorRetry,tvLoading};
         for (View child:cached) {
             if (child!=null && child.getParent() instanceof ViewGroup) {
@@ -1515,14 +1564,14 @@ public class MainActivity extends Activity {
 
     /** Resize the scrollable question area, keeping the answer row above the IME. */
     private void layoutQuestion() {
-        clearRoot();tvUnlock.setTextSize(14);UiStyle.compactButton(btnParentQuiz,true);
+        clearRoot();tvUnlock.setTextSize(14);
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         LinearLayout timers=new LinearLayout(this);
         timers.addView(tvUnlock,new LinearLayout.LayoutParams(0,-2,1));
         timers.addView(tvAnswerTimer,new LinearLayout.LayoutParams(0,-2,1));content.addView(timers);
-        content.addView(tvQuestion);content.addView(tvReward);
+        content.addView(questionTopic);content.addView(tvQuestion);content.addView(questionVisual);content.addView(questionDrawing);content.addView(memoryReady);content.addView(questionOptions);content.addView(tvReward);
         content.addView(tvStatus);content.addView(tvNextHint);
-        content.addView(btnParentQuiz);
+        content.addView(btnBonusDone);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.addView(content);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(answersPanel,new LinearLayout.LayoutParams(-1,-2));
@@ -1687,10 +1736,6 @@ public class MainActivity extends Activity {
                     btnBonusDone.setEnabled(!locked);
 
                 }
-                if (btnParentQuiz != null) {
-                    btnParentQuiz.setEnabled(!locked);
-
-                }
             }
         });
     }
@@ -1746,7 +1791,7 @@ public class MainActivity extends Activity {
     }
 
     private void maybeShowBlockerOnResume() {
-        if (pendingQuizStart || parentMode || learningSession!=null) return;
+        if (pendingQuizStart || parentMode || questionScreenShowing) return;
         if (System.currentTimeMillis() < quietUntil) return;
 
         long now = System.currentTimeMillis();
@@ -1786,7 +1831,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        closeLearning();
+        
         quizGeneration++;
         if(parentDashboard!=null) parentDashboard.close();
         isActivityVisible = false;
@@ -1818,7 +1863,6 @@ public class MainActivity extends Activity {
         btnSolve = null;
         btnClose = null;
         btnParentUnlocked = null;
-        btnParentQuiz = null;
         btnNextAfterTimeout = null;
         tvErrorText = null;
         btnErrorRetry = null;
@@ -1848,7 +1892,7 @@ public class MainActivity extends Activity {
         if(parentMode && android.os.SystemClock.elapsedRealtime()-parentAuthenticatedAt>300000L) {
             permissionsFromParent=false;startLocalFlow();return;
         }
-        if (localReady && !parentMode && learningSession==null) startUnlockTicker();
+        if (localReady && !parentMode) startUnlockTicker();
         if (!pendingQuizStart) {
             maybeShowBlockerOnResume();
         }

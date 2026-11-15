@@ -115,20 +115,28 @@ final class LearningStore {
         for(int i=0;i<window.length();i++){JSONObject q=window.optJSONObject(i);roll-=q.optInt("weight");if(roll<0)return q;}
         throw new IllegalStateException();
     }
+    static double[] timeMarks(Context c,String moduleId) {
+        int count=0;double sum=0;
+        try(Cursor times=db(c).rawQuery("SELECT seconds FROM answers WHERE module=? ORDER BY id DESC LIMIT 20",new String[]{moduleId})){
+            while(times.moveToNext()){sum+=times.getDouble(0);count++;}
+        }
+        double average=Math.max(5,(sum+(20-count)*30)/20.0);
+        return new double[]{average*1.1,average*2};
+    }
     static JSONObject answer(Context c,JSONObject m,JSONObject q,int selected,double seconds) {
+        return answer(c,m,q,selected,seconds,false);
+    }
+    static JSONObject answer(Context c,JSONObject m,JSONObject q,int selected,double seconds,boolean forceExpired) {
+        double[] marks=timeMarks(c,m.optString("id"));
         SQLiteDatabase d=db(c);d.beginTransaction();
         try(Cursor row=d.rawQuery("SELECT weight FROM tasks WHERE id=?",new String[]{q.optString("id")})) {
             if(!row.moveToFirst() || row.getInt(0)==0)throw new IllegalStateException("Задание уже завершено");
-            int old=row.getInt(0);double average=30;int count=0;double sum=0;
-            try(Cursor times=d.rawQuery("SELECT seconds FROM answers WHERE module=? ORDER BY id DESC LIMIT 20",new String[]{m.optString("id")})){
-                while(times.moveToNext()){sum+=times.getDouble(0);count++;}
-            }
-            average=Math.max(5,(sum+(20-count)*30)/20.0);
-            boolean expired=seconds>average*2,correct=!expired&&selected==q.optInt("answer");
-            int weight=Math.max(0,Math.min(1000,old+(expired?1:(correct?-1:1)+(seconds>average*1.1?1:0))));
+            int old=row.getInt(0);
+            boolean expired=forceExpired||seconds>marks[1],correct=!expired&&selected==q.optInt("answer");
+            int weight=Math.max(0,Math.min(1000,old+(expired?1:(correct?-1:1)+(seconds>marks[0]?1:0))));
             int minutes=correct?old:0;
             d.execSQL("UPDATE tasks SET weight=?,attempts=attempts+1,correct=correct+? WHERE id=?",new Object[]{weight,correct?1:0,q.optString("id")});
-            d.execSQL("INSERT INTO answers(task,module,time,correct,seconds,before_weight,after_weight,minutes) VALUES(?,?,?,?,?,?,?,?,?)",new Object[]{q.optString("id"),m.optString("id"),System.currentTimeMillis(),correct?1:0,expired?1:0,Math.max(0,seconds),old,weight,minutes});
+            d.execSQL("INSERT INTO answers(task,module,time,correct,expired,seconds,before_weight,after_weight,minutes) VALUES(?,?,?,?,?,?,?,?,?)",new Object[]{q.optString("id"),m.optString("id"),System.currentTimeMillis(),correct?1:0,expired?1:0,Math.max(0,seconds),old,weight,minutes});
             JSONObject result=new JSONObject();try{result.put("minutes",minutes).put("correct",correct).put("expired",expired).put("weight",weight);}catch(JSONException e){throw new IllegalStateException(e);}
             d.setTransactionSuccessful();return result;
         } finally{d.endTransaction();}
