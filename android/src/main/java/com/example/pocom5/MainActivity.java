@@ -22,6 +22,7 @@ import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.GridLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -90,7 +91,7 @@ public class MainActivity extends Activity {
     private Handler unlockTickerHandler;
     private Runnable unlockTickerTask;
     private boolean onUnlockedScreen = false;
-    private LinearLayout questionOptions;
+    private GridLayout questionOptions;
     private TextView questionVisual,questionTopic,selectedAnswer;
     private GeometryArt.Visual questionDrawing;
     private Button memoryReady;
@@ -1025,7 +1026,7 @@ public class MainActivity extends Activity {
             questionTopic=makeText("",14,UiStyle.BLUE,true);
             questionVisual=makeText("",32,UiStyle.TEXT,true);questionVisual.setGravity(android.view.Gravity.CENTER);
             questionDrawing=new GeometryArt.Visual(this);
-            questionOptions=new LinearLayout(this);questionOptions.setOrientation(LinearLayout.VERTICAL);
+            questionOptions=new GridLayout(this);questionOptions.setColumnCount(2);questionOptions.setRowCount(2);questionOptions.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
             memoryReady=makeButton("Запомнил — выбрать ответ");UiStyle.compactButton(memoryReady,true);
             memoryReady.setOnClickListener(v->{if(!answering)return;questionVisual.setVisibility(View.GONE);questionDrawing.setVisibility(View.GONE);questionOptions.setVisibility(View.VISIBLE);memoryReady.setVisibility(View.GONE);});
 
@@ -1111,6 +1112,8 @@ public class MainActivity extends Activity {
             JSONArray drawings=q.optJSONArray("optionDrawings");JSONObject drawing=drawings==null?null:drawings.optJSONObject(i);
             Button option=drawing==null?new Button(this):new GeometryArt.Option(this,drawing);
             option.setText(drawing==null?label:"");option.setContentDescription(label);UiStyle.compactButton(option,true);
+            option.setTextSize(17);option.setGravity(android.view.Gravity.CENTER);
+            option.setMinHeight(UiStyle.dp(this,96));option.setMinimumHeight(UiStyle.dp(this,96));
             option.setOnClickListener(v->{
                 if(!answering)return;selectedChoice=index;selectedAnswer.setText(options.optString(index));
                 for(int j=0;j<questionOptions.getChildCount();j++){
@@ -1118,7 +1121,10 @@ public class MainActivity extends Activity {
                     item.setSelected(j==index);
                 }
             });
-            questionOptions.addView(option);
+            GridLayout.LayoutParams cell=new GridLayout.LayoutParams(GridLayout.spec(i/2,GridLayout.FILL),GridLayout.spec(i%2,GridLayout.FILL,1f));
+            cell.width=0;cell.height=ViewGroup.LayoutParams.WRAP_CONTENT;
+            int gap=UiStyle.dp(this,4);cell.setMargins(gap,gap,gap,gap);
+            questionOptions.addView(option,cell);
         }
         if(q.optBoolean("memory")){
             questionOptions.setVisibility(View.GONE);memoryReady.setVisibility(View.VISIBLE);

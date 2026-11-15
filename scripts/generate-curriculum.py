@@ -182,6 +182,8 @@ from curriculum_drawings import convert
 convert(modules)
 from curriculum_answers import convert as convert_answers
 convert_answers(modules)
+from curriculum_choices import convert as convert_choices
+convert_choices(modules)
 
 (ROOT/'android/src/main/assets/curriculum/modules.json').write_text(json.dumps(modules,ensure_ascii=False,indent=2),encoding='utf-8')
 print(f'Authored {len(modules)} modules, {sum(len(m["questions"]) for m in modules)} questions.')
