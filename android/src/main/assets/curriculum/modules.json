@@ -23336,16 +23336,16 @@
         "id": "reading_start_6",
         "prompt": "Составь слово из слогов МА и МА.",
         "options": [
-          "Ни один из предложенных ответов",
-          "мама",
+          "рама",
           "маша",
-          "рама"
+          "мама"
         ],
-        "answer": 1,
+        "answer": 2,
         "explanation": "Правильный ответ: мама.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "wordAssembly",
+        "answerMode": "text",
         "expectedAnswer": "мама",
         "acceptedAnswers": [
           "мама"
@@ -23355,16 +23355,16 @@
         "id": "reading_start_7",
         "prompt": "Составь слово из слогов РА и МА.",
         "options": [
-          "рама",
-          "Ни один из предложенных ответов",
+          "рыба",
           "мама",
-          "рыба"
+          "рама"
         ],
-        "answer": 0,
+        "answer": 2,
         "explanation": "Правильный ответ: рама.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "wordAssembly",
+        "answerMode": "text",
         "expectedAnswer": "рама",
         "acceptedAnswers": [
           "рама"

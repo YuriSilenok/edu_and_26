@@ -60,6 +60,9 @@ def convert(modules):
                 wrong=re.search('«([^»]+)»',prompt)
                 if wrong:prompt=f'Напиши слово правильно: «{wrong.group(1)}».'
                 open_answer=True
+            if re.search(r'(?:составь|собери)\s+слово\s+из\s+(?:слогов|букв|фрагментов|частей)',prompt,re.IGNORECASE):
+                q['inputKind']='wordAssembly'
+                open_answer=True
             if open_answer:
                 if expected=='H₂O':expected='H2O';aliases+=['H₂O']
                 q['answerMode']='number' if numeric else 'text'

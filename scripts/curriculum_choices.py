@@ -7,7 +7,7 @@ def convert(modules):
     for module in modules:
         vocabulary=[q.get('expectedAnswer',q['options'][q['answer']]) for q in module['questions']]
         for q in module['questions']:
-            if q.get('answerMode')=='number' or q.get('inputKind')=='spelling':continue
+            if q.get('answerMode')=='number' or q.get('inputKind') in ['spelling','wordAssembly']:continue
             if module['id']=='english' and 'перевод' in q['prompt'].lower():continue
             expected=q.get('expectedAnswer',q['options'][q['answer']])
             numbers={'ноль':'0','один':'1','одна':'1','два':'2','две':'2','три':'3','четыре':'4','пять':'5'}
