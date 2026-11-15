@@ -55,6 +55,11 @@ def convert(modules):
             # Shape matching asks the child to recognize a drawn pattern; keep the necessary visual choices.
             if id in ['attention','memory']:open_answer=False
             if id=='perception' and 'самый большой' in q['prompt']:open_answer=False
+            if id=='russian' and ('Исправь ошибку в слове' in prompt or 'Как исправить написание' in prompt):
+                q['inputKind']='spelling'
+                wrong=re.search('«([^»]+)»',prompt)
+                if wrong:prompt=f'Напиши слово правильно: «{wrong.group(1)}».'
+                open_answer=True
             if open_answer:
                 if expected=='H₂O':expected='H2O';aliases+=['H₂O']
                 q['answerMode']='number' if numeric else 'text'

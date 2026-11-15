@@ -39418,18 +39418,18 @@
     "questions": [
       {
         "id": "russian_0",
-        "prompt": "Исправь ошибку в слове «машына».",
+        "prompt": "Напиши слово правильно: «машына».",
         "options": [
           "машына",
           "мошина",
-          "машинаа",
           "машина"
         ],
-        "answer": 3,
+        "answer": 2,
         "explanation": "ЖИ и ШИ пишутся с буквой И.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "машина",
         "acceptedAnswers": [
           "машина"
@@ -39437,18 +39437,18 @@
       },
       {
         "id": "russian_1",
-        "prompt": "Исправь ошибку в слове «чяшка».",
+        "prompt": "Напиши слово правильно: «чяшка».",
         "options": [
+          "чашка",
           "чяшка",
-          "чашкаа",
-          "чашко",
-          "чашка"
+          "чашко"
         ],
-        "answer": 3,
+        "answer": 0,
         "explanation": "ЧА и ЩА пишутся с буквой А.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "чашка",
         "acceptedAnswers": [
           "чашка"
@@ -39547,18 +39547,18 @@
       },
       {
         "id": "russian_7",
-        "prompt": "Исправь ошибку в слове «обьявление».",
+        "prompt": "Напиши слово правильно: «обьявление».",
         "options": [
+          "обьявление",
           "обявление",
-          "объявлениее",
-          "объявление",
-          "обьявление"
+          "объявление"
         ],
         "answer": 2,
         "explanation": "После приставки на согласную перед Я пишется разделительный твёрдый знак.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "объявление",
         "acceptedAnswers": [
           "объявление"
@@ -39585,18 +39585,18 @@
       },
       {
         "id": "russian_9",
-        "prompt": "Исправь ошибку в слове «щюко».",
+        "prompt": "Напиши слово правильно: «щюко».",
         "options": [
-          "щюка",
-          "щукаа",
           "щюко",
+          "щюка",
           "щука"
         ],
-        "answer": 3,
+        "answer": 2,
         "explanation": "Правильный ответ: щука.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "щука",
         "acceptedAnswers": [
           "щука"
@@ -39604,18 +39604,18 @@
       },
       {
         "id": "russian_10",
-        "prompt": "Как исправить написание «малако»?",
+        "prompt": "Напиши слово правильно: «малако».",
         "options": [
           "молоко",
-          "молокоо",
-          "малако",
-          "молако"
+          "молако",
+          "малако"
         ],
         "answer": 0,
         "explanation": "Правильный ответ: молоко.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "молоко",
         "acceptedAnswers": [
           "молоко"
@@ -39623,18 +39623,18 @@
       },
       {
         "id": "russian_11",
-        "prompt": "Как исправить написание «карова»?",
+        "prompt": "Напиши слово правильно: «карова».",
         "options": [
-          "короваа",
           "карова",
-          "корова",
-          "корово"
+          "корово",
+          "корова"
         ],
         "answer": 2,
         "explanation": "Правильный ответ: корова.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "корова",
         "acceptedAnswers": [
           "корова"
@@ -39642,18 +39642,18 @@
       },
       {
         "id": "russian_12",
-        "prompt": "Как исправить написание «сабака»?",
+        "prompt": "Напиши слово правильно: «сабака».",
         "options": [
-          "собакаа",
-          "собака",
+          "сабака",
           "собако",
-          "сабака"
+          "собака"
         ],
-        "answer": 1,
+        "answer": 2,
         "explanation": "Правильный ответ: собака.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "собака",
         "acceptedAnswers": [
           "собака"
@@ -39661,18 +39661,18 @@
       },
       {
         "id": "russian_13",
-        "prompt": "Как исправить написание «варабей»?",
+        "prompt": "Напиши слово правильно: «варабей».",
         "options": [
           "воробей",
           "варабей",
-          "воробейй",
           "воробэй"
         ],
         "answer": 0,
         "explanation": "Правильный ответ: воробей.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "воробей",
         "acceptedAnswers": [
           "воробей"
@@ -39680,18 +39680,18 @@
       },
       {
         "id": "russian_14",
-        "prompt": "Как исправить написание «карандашь»?",
+        "prompt": "Напиши слово правильно: «карандашь».",
         "options": [
-          "корандаш",
-          "карандашш",
+          "карандашь",
           "карандаш",
-          "карандашь"
+          "корандаш"
         ],
-        "answer": 2,
+        "answer": 1,
         "explanation": "Правильный ответ: карандаш.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "карандаш",
         "acceptedAnswers": [
           "карандаш"
@@ -39699,18 +39699,18 @@
       },
       {
         "id": "russian_15",
-        "prompt": "Как исправить написание «бирёза»?",
+        "prompt": "Напиши слово правильно: «бирёза».",
         "options": [
-          "бирёза",
           "берёза",
-          "берёзаа",
+          "бирёза",
           "берёсо"
         ],
-        "answer": 1,
+        "answer": 0,
         "explanation": "Правильный ответ: берёза.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "берёза",
         "acceptedAnswers": [
           "берёза"
@@ -39718,18 +39718,18 @@
       },
       {
         "id": "russian_16",
-        "prompt": "Как исправить написание «марковь»?",
+        "prompt": "Напиши слово правильно: «марковь».",
         "options": [
           "морковь",
           "моркофь",
-          "марковь",
-          "морковьь"
+          "марковь"
         ],
         "answer": 0,
         "explanation": "Правильный ответ: морковь.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "морковь",
         "acceptedAnswers": [
           "морковь"
@@ -39737,18 +39737,18 @@
       },
       {
         "id": "russian_17",
-        "prompt": "Как исправить написание «агурец»?",
+        "prompt": "Напиши слово правильно: «агурец».",
         "options": [
-          "огурецц",
           "огурец",
-          "агурец",
-          "огуретс"
+          "огуретс",
+          "агурец"
         ],
-        "answer": 1,
+        "answer": 0,
         "explanation": "Правильный ответ: огурец.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "огурец",
         "acceptedAnswers": [
           "огурец"
@@ -39756,18 +39756,18 @@
       },
       {
         "id": "russian_18",
-        "prompt": "Как исправить написание «памидор»?",
+        "prompt": "Напиши слово правильно: «памидор».",
         "options": [
-          "помидоррр",
+          "помидорр",
           "помидор",
-          "памидор",
-          "помидорр"
+          "памидор"
         ],
         "answer": 1,
         "explanation": "Правильный ответ: помидор.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "помидор",
         "acceptedAnswers": [
           "помидор"
@@ -39775,18 +39775,18 @@
       },
       {
         "id": "russian_19",
-        "prompt": "Как исправить написание «копуста»?",
+        "prompt": "Напиши слово правильно: «копуста».",
         "options": [
-          "капуста",
-          "капустаа",
+          "копуста",
           "капузта",
-          "копуста"
+          "капуста"
         ],
-        "answer": 0,
+        "answer": 2,
         "explanation": "Правильный ответ: капуста.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "капуста",
         "acceptedAnswers": [
           "капуста"
@@ -39794,18 +39794,18 @@
       },
       {
         "id": "russian_20",
-        "prompt": "Как исправить написание «лесница»?",
+        "prompt": "Напиши слово правильно: «лесница».",
         "options": [
           "лестнитса",
-          "лесница",
-          "лестницаа",
-          "лестница"
+          "лестница",
+          "лесница"
         ],
-        "answer": 3,
+        "answer": 1,
         "explanation": "Правильный ответ: лестница.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "лестница",
         "acceptedAnswers": [
           "лестница"
@@ -39813,18 +39813,18 @@
       },
       {
         "id": "russian_21",
-        "prompt": "Как исправить написание «сонце»?",
+        "prompt": "Напиши слово правильно: «сонце».",
         "options": [
-          "солнцее",
           "сонце",
-          "солнтсе",
-          "солнце"
+          "солнце",
+          "солнтсе"
         ],
-        "answer": 3,
+        "answer": 1,
         "explanation": "Правильный ответ: солнце.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "солнце",
         "acceptedAnswers": [
           "солнце"
@@ -39832,10 +39832,9 @@
       },
       {
         "id": "russian_22",
-        "prompt": "Как исправить написание «серце»?",
+        "prompt": "Напиши слово правильно: «серце».",
         "options": [
           "сердце",
-          "сердцее",
           "серце",
           "сердтсе"
         ],
@@ -39843,7 +39842,8 @@
         "explanation": "Правильный ответ: сердце.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "сердце",
         "acceptedAnswers": [
           "сердце"
@@ -39851,18 +39851,18 @@
       },
       {
         "id": "russian_23",
-        "prompt": "Как исправить написание «празник»?",
+        "prompt": "Напиши слово правильно: «празник».",
         "options": [
-          "празник",
           "праздник",
-          "праздникк",
+          "празник",
           "прастник"
         ],
-        "answer": 1,
+        "answer": 0,
         "explanation": "Правильный ответ: праздник.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "праздник",
         "acceptedAnswers": [
           "праздник"
@@ -39870,18 +39870,18 @@
       },
       {
         "id": "russian_24",
-        "prompt": "Как исправить написание «чуство»?",
+        "prompt": "Напиши слово правильно: «чуство».",
         "options": [
-          "чуство",
-          "чувство",
           "чувзтво",
-          "чувствоо"
+          "чувство",
+          "чуство"
         ],
         "answer": 1,
         "explanation": "Правильный ответ: чувство.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "чувство",
         "acceptedAnswers": [
           "чувство"
@@ -39889,18 +39889,18 @@
       },
       {
         "id": "russian_25",
-        "prompt": "Как исправить написание «руский»?",
+        "prompt": "Напиши слово правильно: «руский».",
         "options": [
+          "руский",
           "русский",
-          "русскийй",
-          "русскей",
-          "руский"
+          "русскей"
         ],
-        "answer": 0,
+        "answer": 1,
         "explanation": "Правильный ответ: русский.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "русский",
         "acceptedAnswers": [
           "русский"
@@ -39908,18 +39908,18 @@
       },
       {
         "id": "russian_26",
-        "prompt": "Как исправить написание «клас»?",
+        "prompt": "Напиши слово правильно: «клас».",
         "options": [
-          "класссс",
-          "клас",
           "класс",
+          "клас",
           "классс"
         ],
-        "answer": 2,
+        "answer": 0,
         "explanation": "Правильный ответ: класс.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "класс",
         "acceptedAnswers": [
           "класс"
@@ -39927,18 +39927,18 @@
       },
       {
         "id": "russian_27",
-        "prompt": "Как исправить написание «група»?",
+        "prompt": "Напиши слово правильно: «група».",
         "options": [
-          "группаа",
-          "группа",
           "група",
-          "группо"
+          "группо",
+          "группа"
         ],
-        "answer": 1,
+        "answer": 2,
         "explanation": "Правильный ответ: группа.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "группа",
         "acceptedAnswers": [
           "группа"
@@ -39946,18 +39946,18 @@
       },
       {
         "id": "russian_28",
-        "prompt": "Как исправить написание «субота»?",
+        "prompt": "Напиши слово правильно: «субота».",
         "options": [
-          "суббота",
-          "суббото",
           "субота",
-          "субботаа"
+          "суббота",
+          "суббото"
         ],
-        "answer": 0,
+        "answer": 1,
         "explanation": "Правильный ответ: суббота.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "суббота",
         "acceptedAnswers": [
           "суббота"
@@ -39965,18 +39965,18 @@
       },
       {
         "id": "russian_29",
-        "prompt": "Как исправить написание «алея»?",
+        "prompt": "Напиши слово правильно: «алея».",
         "options": [
-          "алея",
+          "аллея",
           "аллеяа",
-          "аллеяя",
-          "аллея"
+          "алея"
         ],
-        "answer": 3,
+        "answer": 0,
         "explanation": "Правильный ответ: аллея.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "аллея",
         "acceptedAnswers": [
           "аллея"
@@ -39984,18 +39984,18 @@
       },
       {
         "id": "russian_30",
-        "prompt": "Как исправить написание «жыраф»?",
+        "prompt": "Напиши слово правильно: «жыраф».",
         "options": [
           "жыраф",
-          "жирафф",
-          "жирафь",
-          "жираф"
+          "жираф",
+          "жирафь"
         ],
-        "answer": 3,
+        "answer": 1,
         "explanation": "Правильный ответ: жираф.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "жираф",
         "acceptedAnswers": [
           "жираф"
@@ -40003,18 +40003,18 @@
       },
       {
         "id": "russian_31",
-        "prompt": "Как исправить написание «шыповник»?",
+        "prompt": "Напиши слово правильно: «шыповник».",
         "options": [
-          "шиповнек",
+          "шиповник",
           "шыповник",
-          "шиповникк",
-          "шиповник"
+          "шиповнек"
         ],
-        "answer": 3,
+        "answer": 0,
         "explanation": "Правильный ответ: шиповник.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "шиповник",
         "acceptedAnswers": [
           "шиповник"
@@ -40022,10 +40022,9 @@
       },
       {
         "id": "russian_32",
-        "prompt": "Как исправить написание «чюдо»?",
+        "prompt": "Напиши слово правильно: «чюдо».",
         "options": [
           "чудо",
-          "чудоо",
           "чюдо",
           "чудоь"
         ],
@@ -40033,7 +40032,8 @@
         "explanation": "Правильный ответ: чудо.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "чудо",
         "acceptedAnswers": [
           "чудо"
@@ -40041,18 +40041,18 @@
       },
       {
         "id": "russian_33",
-        "prompt": "Как исправить написание «щявель»?",
+        "prompt": "Напиши слово правильно: «щявель».",
         "options": [
-          "щавельь",
           "щявель",
-          "щавел",
-          "щавель"
+          "щавель",
+          "щавел"
         ],
-        "answer": 3,
+        "answer": 1,
         "explanation": "Правильный ответ: щавель.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "щавель",
         "acceptedAnswers": [
           "щавель"
@@ -40060,18 +40060,18 @@
       },
       {
         "id": "russian_34",
-        "prompt": "Как исправить написание «девочька»?",
+        "prompt": "Напиши слово правильно: «девочька».",
         "options": [
-          "девочкаа",
-          "девочька",
+          "девочка",
           "девочко",
-          "девочка"
+          "девочька"
         ],
-        "answer": 3,
+        "answer": 0,
         "explanation": "Правильный ответ: девочка.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "девочка",
         "acceptedAnswers": [
           "девочка"
@@ -40079,18 +40079,18 @@
       },
       {
         "id": "russian_35",
-        "prompt": "Как исправить написание «ночьной»?",
+        "prompt": "Напиши слово правильно: «ночьной».",
         "options": [
-          "ночноййй",
-          "ночной",
           "ночнойй",
-          "ночьной"
+          "ночьной",
+          "ночной"
         ],
-        "answer": 1,
+        "answer": 2,
         "explanation": "Правильный ответ: ночной.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "ночной",
         "acceptedAnswers": [
           "ночной"
@@ -40098,18 +40098,18 @@
       },
       {
         "id": "russian_36",
-        "prompt": "Как исправить написание «конки»?",
+        "prompt": "Напиши слово правильно: «конки».",
         "options": [
-          "конки",
-          "конькии",
           "коньки",
-          "конькиь"
+          "конькиь",
+          "конки"
         ],
-        "answer": 2,
+        "answer": 0,
         "explanation": "Правильный ответ: коньки.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "коньки",
         "acceptedAnswers": [
           "коньки"
@@ -40117,18 +40117,18 @@
       },
       {
         "id": "russian_37",
-        "prompt": "Как исправить написание «палто»?",
+        "prompt": "Напиши слово правильно: «палто».",
         "options": [
-          "пальтоо",
+          "палто",
           "пальто",
-          "пальтооо",
-          "палто"
+          "пальтоо"
         ],
         "answer": 1,
         "explanation": "Правильный ответ: пальто.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "пальто",
         "acceptedAnswers": [
           "пальто"
@@ -40136,18 +40136,18 @@
       },
       {
         "id": "russian_38",
-        "prompt": "Как исправить написание «семяь»?",
+        "prompt": "Напиши слово правильно: «семяь».",
         "options": [
           "семяь",
-          "семьяя",
-          "семья",
-          "семйа"
+          "семйа",
+          "семья"
         ],
         "answer": 2,
         "explanation": "Правильный ответ: семья.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "семья",
         "acceptedAnswers": [
           "семья"
@@ -40155,18 +40155,18 @@
       },
       {
         "id": "russian_39",
-        "prompt": "Как исправить написание «вюга»?",
+        "prompt": "Напиши слово правильно: «вюга».",
         "options": [
-          "вьюгаа",
           "вьюго",
-          "вьюга",
-          "вюга"
+          "вюга",
+          "вьюга"
         ],
         "answer": 2,
         "explanation": "Правильный ответ: вьюга.",
         "visual": "",
         "memory": false,
-        "answerMode": "choice",
+        "inputKind": "spelling",
+        "answerMode": "text",
         "expectedAnswer": "вьюга",
         "acceptedAnswers": [
           "вьюга"
