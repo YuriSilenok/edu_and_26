@@ -144,16 +144,36 @@ public final class QuestionStore {
         }
         throw new IllegalStateException("Invalid weights");
     }
-    public static double getAvgAnswerSeconds(Context context) {
-        try (Cursor c = db(context).rawQuery("SELECT COUNT(*), COALESCE(SUM(seconds),0) FROM recent_answers", null)) {
-            c.moveToFirst();
-            return (c.getDouble(1) + (20-c.getInt(0))*5.0)/20.0;
-        }
+    static final class Timing {
+        final long time;final double seconds;
+        Timing(long time,double seconds){this.time=time;this.seconds=seconds;}
     }
-    public static double getTimeMark1(Context context) { return Math.max(0.1, getAvgAnswerSeconds(context)*1.1); }
+    private static java.util.ArrayList<Timing> recentTimings(Context context) {
+        java.util.ArrayList<Timing> timings=new java.util.ArrayList<>();
+        try(Cursor c=db(context).rawQuery("SELECT answered_at,seconds FROM answer_history ORDER BY id DESC LIMIT 10",null)){
+            while(c.moveToNext())timings.add(new Timing(c.getLong(0),c.getDouble(1)));
+        }
+        int dated=timings.size();
+        if(dated<10)try(Cursor c=db(context).rawQuery("SELECT seconds FROM recent_answers ORDER BY id DESC LIMIT 10",null)){
+            int index=0;while(c.moveToNext()){if(index++>=dated)timings.add(new Timing(0,c.getDouble(0)));}
+        }
+        LearningStore.appendRecentTimings(context,timings);
+        java.util.Collections.sort(timings,(a,b)->Long.compare(b.time,a.time));
+        return timings;
+    }
+    public static boolean hasAnswerTimer(Context context){return recentTimings(context).size()>=10;}
+    public static double getAvgAnswerSeconds(Context context) {
+        java.util.ArrayList<Timing> timings=recentTimings(context);int count=Math.min(10,timings.size());double sum=0;
+        for(int i=0;i<count;i++)sum+=timings.get(i).seconds;
+        return count==0?0:sum/count;
+    }
+    public static double getTimeMark1(Context context) {
+        return hasAnswerTimer(context)?Math.max(0.1,getAvgAnswerSeconds(context)*1.1):Double.POSITIVE_INFINITY;
+    }
     public static double getTimeMark2(Context context) {
-        double avg = getAvgAnswerSeconds(context);
-        return Math.max(Math.max(0.1, avg*1.1)+0.1, avg*2.0);
+        if(!hasAnswerTimer(context))return Double.POSITIVE_INFINITY;
+        double avg=getAvgAnswerSeconds(context);
+        return Math.max(Math.max(0.1,avg*1.1)+0.1,avg*2.0);
     }
     public static int getQuestionWeight(Context context, int id) {
         try (Cursor c = db(context).rawQuery("SELECT weight FROM questions WHERE id=?", new String[]{""+id})) {

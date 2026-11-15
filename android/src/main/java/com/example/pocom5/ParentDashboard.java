@@ -91,7 +91,7 @@ final class ParentDashboard {
         root.removeAllViews();
         root.addView(text(onboarding ? "Настроим занятия" : "Родителям",28,UiStyle.TEXT,true));
         root.addView(text(onboarding ? "Выберите возраст и направления" :
-                ChildProfile.configured(host) ? "Ребёнку "+ChildProfile.age(host)+" лет · Направлений: "+LearningStore.selected(host).size() : "Выберите возраст во вкладке «Занятия»",14,UiStyle.SECONDARY,false));
+                ChildProfile.configured(host) ? "Ребёнку "+RussianText.quantity(ChildProfile.age(host),"год","года","лет")+" · Направлений: "+LearningStore.selected(host).size() : "Выберите возраст во вкладке «Занятия»",14,UiStyle.SECONDARY,false));
         ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);
         content=column();scroll.addView(content);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -227,7 +227,7 @@ final class ParentDashboard {
     private void lessons() {
         LinearLayout profile=card("Возраст ребёнка");
         Spinner age=new Spinner(host);
-        String[] ages=new String[15];for(int i=0;i<15;i++) ages[i]=(i+3)+" лет";
+        String[] ages=new String[15];for(int i=0;i<15;i++) ages[i]=RussianText.quantity(i+3,"год","года","лет");
         ArrayAdapter<String> adapter=new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,ages);
         age.setAdapter(adapter);age.setSelection(ChildProfile.age(host)-3);profile.addView(age);
         profile.addView(text("Возраст помогает рекомендовать сложность. Дату рождения и имя вводить не нужно.",14,UiStyle.SECONDARY,false));

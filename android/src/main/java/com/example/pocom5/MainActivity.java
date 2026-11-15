@@ -524,6 +524,7 @@ public class MainActivity extends Activity {
             public void run() {
                 try {
                     QuestionStore.initialize(MainActivity.this);
+                    LearningStore.initialize(MainActivity.this);
                     runOnUiThread(new Runnable() {
                         public void run() {
                             initializing = false;
@@ -1042,7 +1043,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
 
         tvQuestion.setText(q.optString("text",q.optString("prompt")));
-        answerInput.setVisibility(isChoiceQuestion(q)?View.GONE:View.VISIBLE);
+        answerInput.setVisibility(hasAnswerOptions(q)?View.GONE:View.VISIBLE);
         btnSubmitQuiz.setVisibility(View.VISIBLE);
 
         tvReward.setText("+ " + minutes + " мин за верный ответ");
@@ -1060,7 +1061,7 @@ public class MainActivity extends Activity {
         answering = true;
         startAnswerTimer();
 
-        if(!isChoiceQuestion(q)) {
+        if(!hasAnswerOptions(q)) {
             answerInput.requestFocus();
             answerInput.post(new Runnable() {
                 public void run() {
@@ -1076,21 +1077,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean hasAnswerOptions(JSONObject q) {
+        return isChoiceQuestion(q)&&"choice".equals(q.optString("answerMode","choice"));
+    }
     private boolean isChoiceQuestion(JSONObject q) {
         return q!=null&&!"multiplication".equals(q.optString("module_id","multiplication"));
     }
     private void configureQuestion(JSONObject q) {
-        boolean choice=isChoiceQuestion(q);selectedChoice=-1;
-        double[] marks=choice?LearningStore.timeMarks(this,q.optString("module_id")):
-            new double[]{QuestionStore.getTimeMark1(this),QuestionStore.getTimeMark2(this)};
+        boolean choice=hasAnswerOptions(q),moduleQuestion=isChoiceQuestion(q);selectedChoice=-1;
+        double[] marks={QuestionStore.getTimeMark1(this),QuestionStore.getTimeMark2(this)};
         questionTimeMark1=marks[0];questionTimeMark2=marks[1];
-        JSONObject module=choice?LearningStore.find(this,q.optString("module_id")):null;
-        questionTopic.setText(choice?module.optString("title"):"Таблица умножения");
-        tvQuestion.setTextSize(choice?20:34);
-        selectedAnswer.setText("Выберите вариант");selectedAnswer.setVisibility(choice?View.VISIBLE:View.GONE);
+        JSONObject module=moduleQuestion?LearningStore.find(this,q.optString("module_id")):null;
+        questionTopic.setText(moduleQuestion?module.optString("title"):"Таблица умножения");
+        tvQuestion.setTextSize(moduleQuestion?20:34);
+        boolean numeric=!moduleQuestion||"number".equals(q.optString("answerMode"));
+        answerInput.setInputType(numeric?(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED):(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        answerInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        answerInput.setHint(numeric?"Введи число":"Введи ответ");answerInput.setTextSize(numeric?24:20);
+        selectedAnswer.setText("Выберите вариант");selectedAnswer.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(choice?-1:UiStyle.dp(this,126),-2);
+        if(!choice)sendParams.leftMargin=UiStyle.dp(this,8);btnSubmitQuiz.setLayoutParams(sendParams);
         questionOptions.removeAllViews();questionOptions.setVisibility(choice?View.VISIBLE:View.GONE);
         questionVisual.setText(q.optString("visual"));
-        questionVisual.setVisibility(choice&&!q.optString("visual").isEmpty()?View.VISIBLE:View.GONE);
+        questionVisual.setVisibility(moduleQuestion&&!q.optString("visual").isEmpty()?View.VISIBLE:View.GONE);
         questionDrawing.bind(q.optJSONObject("drawing"));questionDrawing.setVisibility(q.has("drawing")?View.VISIBLE:View.GONE);
         memoryReady.setVisibility(View.GONE);memoryReady.setEnabled(true);btnSubmitQuiz.setEnabled(true);answerInput.setEnabled(true);btnBonusDone.setEnabled(true);
         if(!choice)return;
@@ -1101,7 +1110,7 @@ public class MainActivity extends Activity {
             final int index=i;String label=options.optString(i);
             JSONArray drawings=q.optJSONArray("optionDrawings");JSONObject drawing=drawings==null?null:drawings.optJSONObject(i);
             Button option=drawing==null?new Button(this):new GeometryArt.Option(this,drawing);
-            option.setText(drawing==null?(i+1)+". "+label:"");option.setContentDescription(label);UiStyle.compactButton(option,true);
+            option.setText(drawing==null?label:"");option.setContentDescription(label);UiStyle.compactButton(option,true);
             option.setOnClickListener(v->{
                 if(!answering)return;selectedChoice=index;selectedAnswer.setText(options.optString(index));
                 for(int j=0;j<questionOptions.getChildCount();j++){
@@ -1130,6 +1139,10 @@ public class MainActivity extends Activity {
 
         final double t1 = questionTimeMark1;
         final double t2 = questionTimeMark2;
+        if(Double.isInfinite(t2)){
+            tvAnswerTimer.setText("Первые 10 ответов — без ограничения времени");tvAnswerTimer.setTextColor(UiStyle.SECONDARY);
+            return;
+        }
 
         answerTimerHandler = new Handler(Looper.getMainLooper());
         answerTimerTask = new Runnable() {
@@ -1265,7 +1278,7 @@ public class MainActivity extends Activity {
     private void submitAnswerText() {
         if (!answering) return;
         JSONObject current=questions.optJSONObject(curIndex);
-        if(isChoiceQuestion(current)){
+        if(hasAnswerOptions(current)){
             if(selectedChoice<0){toast("Выберите вариант ответа");return;}
         }else if(answerInput==null || answerInput.getText().toString().trim().isEmpty()){if(answerInput!=null)answerInput.setError("Введи ответ");return;}
         final double seconds = getCurrentAnswerSeconds();
@@ -1274,7 +1287,7 @@ public class MainActivity extends Activity {
         final int ticket=quizGeneration;
         stopAnswerTimer();setQuestionControlsEnabled(false);
 
-        final String text = isChoiceQuestion(current)?String.valueOf(selectedChoice):(answerInput != null ? answerInput.getText().toString().trim() : "");
+        final String text = hasAnswerOptions(current)?String.valueOf(selectedChoice):(answerInput != null ? answerInput.getText().toString().trim() : "");
         final JSONObject q = questions.optJSONObject(curIndex);
 
         new Thread(new Runnable() {
@@ -1342,7 +1355,7 @@ public class MainActivity extends Activity {
                 if(ticket!=quizGeneration || isFinishing()) return;
                     if (correct) {
                         tvStatus.setTextColor(UiStyle.SUCCESS);
-                        tvStatus.setText("✅ Верно! +" + fEarned + " минут");
+                        tvStatus.setText("✅ Верно! +" + RussianText.quantity(fEarned,"минута","минуты","минут"));
                         if (tvNextHint != null) tvNextHint.setVisibility(View.GONE);
                     } else {
                         tvStatus.setTextColor(UiStyle.ERROR);
@@ -1449,9 +1462,9 @@ public class MainActivity extends Activity {
             if(!isChoiceQuestion(question))return QuestionStore.recordAnswer(this,question.optInt("question_id"),text,seconds,expired);
             int index=-1;try{index=Integer.parseInt(text);}catch(NumberFormatException ignored){}
             JSONObject module=LearningStore.find(this,question.optString("module_id"));
-            JSONObject result=LearningStore.answer(this,module,question,index,seconds,expired);
+            JSONObject result=hasAnswerOptions(question)?LearningStore.answer(this,module,question,index,seconds,expired):LearningStore.answerText(this,module,question,text,seconds,expired);
             return new JSONObject().put("is_correct",result.optBoolean("correct")).put("expired",result.optBoolean("expired"))
-                .put("correct_answer",question.optJSONArray("options").optString(question.optInt("answer")))
+                .put("correct_answer",question.optString("expectedAnswer",question.optJSONArray("options").optString(question.optInt("answer"))))
                 .put("answer_result",new JSONObject().put("added_minutes",result.optInt("minutes")).put("new_weight",result.optInt("weight")));
         } catch (Exception e) {
             Log.e(LOG_TAG,"Local answer failed",e);
@@ -1569,12 +1582,14 @@ public class MainActivity extends Activity {
         LinearLayout timers=new LinearLayout(this);
         timers.addView(tvUnlock,new LinearLayout.LayoutParams(0,-2,1));
         timers.addView(tvAnswerTimer,new LinearLayout.LayoutParams(0,-2,1));content.addView(timers);
-        content.addView(questionTopic);content.addView(tvQuestion);content.addView(questionVisual);content.addView(questionDrawing);content.addView(memoryReady);content.addView(questionOptions);content.addView(tvReward);
-        content.addView(tvStatus);content.addView(tvNextHint);
-        content.addView(btnBonusDone);
+        content.addView(questionTopic);content.addView(tvQuestion);content.addView(questionVisual);content.addView(questionDrawing);content.addView(memoryReady);content.addView(questionOptions);
+        boolean choice=hasAnswerOptions(questions.optJSONObject(curIndex));
+        if(choice)content.addView(answersPanel);
+        content.addView(tvReward);content.addView(tvStatus);content.addView(tvNextHint);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.addView(content);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(answersPanel,new LinearLayout.LayoutParams(-1,-2));
+        if(!choice)root.addView(answersPanel,new LinearLayout.LayoutParams(-1,-2));
+        root.addView(btnBonusDone);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 

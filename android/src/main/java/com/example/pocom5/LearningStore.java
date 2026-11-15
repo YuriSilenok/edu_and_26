@@ -53,6 +53,7 @@ final class LearningStore {
         }
         return helper.getWritableDatabase();
     }
+    static void initialize(Context c){db(c);}
     static boolean recommended(JSONObject m,int age) {
         int start=m.optInt("minAge");String id=m.optString("id");
         if(age<5)return start==3;
@@ -115,24 +116,41 @@ final class LearningStore {
         for(int i=0;i<window.length();i++){JSONObject q=window.optJSONObject(i);roll-=q.optInt("weight");if(roll<0)return q;}
         throw new IllegalStateException();
     }
-    static double[] timeMarks(Context c,String moduleId) {
-        int count=0;double sum=0;
-        try(Cursor times=db(c).rawQuery("SELECT seconds FROM answers WHERE module=? ORDER BY id DESC LIMIT 20",new String[]{moduleId})){
-            while(times.moveToNext()){sum+=times.getDouble(0);count++;}
+    static void appendRecentTimings(Context c,List<QuestionStore.Timing> result) {
+        try(Cursor rows=db(c).rawQuery("SELECT time,seconds FROM answers ORDER BY id DESC LIMIT 10",null)){
+            while(rows.moveToNext())result.add(new QuestionStore.Timing(rows.getLong(0),rows.getDouble(1)));
         }
-        double average=Math.max(5,(sum+(20-count)*30)/20.0);
-        return new double[]{average*1.1,average*2};
     }
     static JSONObject answer(Context c,JSONObject m,JSONObject q,int selected,double seconds) {
         return answer(c,m,q,selected,seconds,false);
     }
     static JSONObject answer(Context c,JSONObject m,JSONObject q,int selected,double seconds,boolean forceExpired) {
-        double[] marks=timeMarks(c,m.optString("id"));
+        return recordAnswer(c,m,q,selected==q.optInt("answer"),seconds,forceExpired);
+    }
+    private static String normalized(String text,boolean russian) {
+        String value=text.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+"," ");
+        return russian?value:value.replace('ё','е');
+    }
+    static JSONObject answerText(Context c,JSONObject m,JSONObject q,String text,double seconds,boolean expired) {
+        boolean matches=false;
+        if("number".equals(q.optString("answerMode"))){
+            try{matches=new java.math.BigDecimal(text.trim().replace(',','.')).compareTo(new java.math.BigDecimal(q.optString("expectedAnswer").replace(',','.')))==0;}
+            catch(NumberFormatException ignored){}
+        }else{
+            JSONArray accepted=q.optJSONArray("acceptedAnswers");boolean russian="russian".equals(m.optString("id"));
+            String entered=normalized(text,russian);
+            if(accepted!=null)for(int i=0;i<accepted.length();i++)if(entered.equals(normalized(accepted.optString(i),russian))){matches=true;break;}
+        }
+        return recordAnswer(c,m,q,matches,seconds,expired);
+    }
+    private static JSONObject recordAnswer(Context c,JSONObject m,JSONObject q,boolean matches,double seconds,boolean forceExpired) {
+        if(Double.isNaN(seconds)||Double.isInfinite(seconds)||seconds<0)seconds=0;
+        double[] marks={QuestionStore.getTimeMark1(c),QuestionStore.getTimeMark2(c)};
         SQLiteDatabase d=db(c);d.beginTransaction();
         try(Cursor row=d.rawQuery("SELECT weight FROM tasks WHERE id=?",new String[]{q.optString("id")})) {
             if(!row.moveToFirst() || row.getInt(0)==0)throw new IllegalStateException("Задание уже завершено");
             int old=row.getInt(0);
-            boolean expired=forceExpired||seconds>marks[1],correct=!expired&&selected==q.optInt("answer");
+            boolean expired=forceExpired||seconds>marks[1],correct=!expired&&matches;
             int weight=Math.max(0,Math.min(1000,old+(expired?1:(correct?-1:1)+(seconds>marks[0]?1:0))));
             int minutes=correct?old:0;
             d.execSQL("UPDATE tasks SET weight=?,attempts=attempts+1,correct=correct+? WHERE id=?",new Object[]{weight,correct?1:0,q.optString("id")});
