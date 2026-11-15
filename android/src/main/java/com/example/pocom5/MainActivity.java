@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private Handler unlockTickerHandler;
     private Runnable unlockTickerTask;
     private boolean onUnlockedScreen = false;
+    private LearningSession learningSession;
 
     private Handler countdownHandler;
     private Runnable countdownTask;
@@ -478,6 +479,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if(learningSession!=null) {
+            if(learningSession.back()) return;
+            closeLearning();applyLocalStateAndShow();return;
+        }
         if(parentMode) {
             if(parentDetailOpen) {openParentWorkspace(false);return;}
             if(permissionsScreenShowing) {permissionsFromParent=false;openParentWorkspace(false);return;}
@@ -496,13 +501,14 @@ public class MainActivity extends Activity {
     }
 
     private void startLocalFlow() {
+        closeLearning();
         quietUntil=System.currentTimeMillis()+5000L;
         leaveParentWorkspace();
         permissionsScreenShowing = false;
         if(!ChildProfile.configured(this)) {
             clearRoot();
             root.addView(makeText("Настройте занятия ребёнка",26,COLOR_TEXT,true));
-            root.addView(makeText("Родитель выбирает возраст и диапазон примеров. Прежний прогресс сохранён.",17,COLOR_SUB,false));
+            root.addView(makeText("Родитель выбирает возраст и направления занятий. Прежний прогресс сохранён.",17,COLOR_SUB,false));
             root.addView(makeParentButton());
             return;
         }
@@ -633,6 +639,7 @@ public class MainActivity extends Activity {
         parentMode=false;
     }
     private void openParentWorkspace(final boolean onboarding) {
+        closeLearning();
         quizGeneration++;
         penaltyActive=false;expiredLocked=false;
         parentDetailOpen=false;
@@ -787,7 +794,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyAccessScreen() {
-        if (!QuestionStore.hasQuestions(this)) { showCompleted(); return; }
+        if (!QuestionStore.hasQuestions(this) && LearningStore.selected(this).size()==1 && LearningStore.selected(this).contains("multiplication")) { showCompleted(); return; }
         startUnlockTicker();
         if (unlockUntil > System.currentTimeMillis()) {
             showUnlocked(unlockUntil);
@@ -856,7 +863,29 @@ public class MainActivity extends Activity {
         startQuestions(bonus, false);
     }
 
+    private void closeLearning() {
+        if(learningSession!=null) {learningSession.close();learningSession=null;}
+    }
+    private void showLearningCatalog() {
+        closeLearning();quizGeneration++;answering=false;onUnlockedScreen=false;
+        stopAnswerTimer();stopNextQuestionCountdown();stopUnlockTicker();audio.stop();clearRoot();
+        learningSession=new LearningSession(this,root,new LearningSession.Actions() {
+            public void multiplication(){closeLearning();startMultiplication(false);}
+            public void parent(){askPassword("Введите пароль родителя",()->showParentalPanel());}
+            public void home(){closeLearning();applyLocalStateAndShow();}
+            public void reward(int minutes){
+                if(minutes<=0)return;
+                unlockUntil=Math.max(LocalUnlock.get(MainActivity.this),System.currentTimeMillis())+minutes*60000L;
+                LocalUnlock.set(MainActivity.this,unlockUntil);AccessState.setUnlockUntil(MainActivity.this,unlockUntil);
+            }
+        });
+        learningSession.catalog();
+    }
     private void startQuestions(final boolean bonus, final boolean retried) {
+        if(!LearningStore.selected(this).equals(new java.util.HashSet<>(java.util.Arrays.asList("multiplication")))) {showLearningCatalog();return;}
+        startMultiplication(bonus);
+    }
+    private void startMultiplication(final boolean bonus) {
         JSONObject offline = pickOfflineQuestion();
         if (offline != null) {
             JSONObject wrapped = new JSONObject();
@@ -1766,7 +1795,7 @@ public class MainActivity extends Activity {
     }
 
     private void maybeShowBlockerOnResume() {
-        if (pendingQuizStart || parentMode) return;
+        if (pendingQuizStart || parentMode || learningSession!=null) return;
         if (System.currentTimeMillis() < quietUntil) return;
 
         long now = System.currentTimeMillis();
@@ -1806,9 +1835,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        closeLearning();
         quizGeneration++;
         if(parentDashboard!=null) parentDashboard.close();
         if(audio!=null) audio.stop();
+        if(learningSession!=null) learningSession.pause();
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
@@ -1854,6 +1885,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if(audio!=null) audio.stop();
+        if(learningSession!=null) learningSession.pause();
         isActivityVisible = false;
         stopUnlockTicker();
         stopNextQuestionCountdown();
@@ -1869,7 +1901,7 @@ public class MainActivity extends Activity {
         if(parentMode && android.os.SystemClock.elapsedRealtime()-parentAuthenticatedAt>300000L) {
             permissionsFromParent=false;startLocalFlow();return;
         }
-        if (localReady && !parentMode) startUnlockTicker();
+        if (localReady && !parentMode && learningSession==null) startUnlockTicker();
         if (!pendingQuizStart) {
             maybeShowBlockerOnResume();
         }

@@ -58,3 +58,6 @@ _apk_extract/
 *.jks
 *.keystore
 .signing/
+
+# Generated speech sources; commit the compressed Ogg assets instead.
+/android/src/main/assets/audio/ru/*.wav

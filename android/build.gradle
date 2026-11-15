@@ -39,7 +39,7 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
     androidResources {
-        noCompress += ['wav']
+        noCompress += ['wav', 'ogg']
     }
     signingConfigs {
         release {

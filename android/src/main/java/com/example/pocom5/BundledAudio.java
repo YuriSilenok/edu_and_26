@@ -21,12 +21,16 @@ final class BundledAudio {
     private void release() {
         if(player!=null) {player.setOnCompletionListener(null);player.setOnErrorListener(null);player.release();player=null;}
     }
+    private AssetFileDescriptor recording(String name) throws java.io.IOException {
+        try {return context.getAssets().openFd("audio/ru/"+name+".ogg");}
+        catch(java.io.FileNotFoundException missing) {return context.getAssets().openFd("audio/ru/"+name+".wav");}
+    }
     private void next(final int ticket) {
         if(ticket!=generation) return;
         release();
         String name=queue.poll();
         if(name==null) {complete();return;}
-        try(AssetFileDescriptor file=context.getAssets().openFd("audio/ru/"+name+".wav")) {
+        try(AssetFileDescriptor file=recording(name)) {
             player=new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());

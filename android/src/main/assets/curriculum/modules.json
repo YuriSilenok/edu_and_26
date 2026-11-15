@@ -1,0 +1,4802 @@
+[
+  {
+    "id": "perception",
+    "title": "Цвета, формы и размеры",
+    "minAge": 3,
+    "description": "Узнаём цвета и фигуры, сравниваем размеры.",
+    "questions": [
+      {
+        "id": "perception_0",
+        "prompt": "Найди фигуру: круг.",
+        "options": [
+          "●",
+          "■",
+          "▲"
+        ],
+        "answer": 0,
+        "explanation": "Это круг.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_0",
+        "feedbackAudio": "perception_0_explain",
+        "minAge": 3,
+        "speech": "Найди фигуру: круг.Вариант 1:  круг . Вариант 2:  квадрат . Вариант 3:  треугольник .",
+        "feedbackSpeech": "Это круг."
+      },
+      {
+        "id": "perception_1",
+        "prompt": "Найди фигуру: квадрат.",
+        "options": [
+          "▲",
+          "●",
+          "■"
+        ],
+        "answer": 2,
+        "explanation": "Это квадрат.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_1",
+        "feedbackAudio": "perception_1_explain",
+        "minAge": 3,
+        "speech": "Найди фигуру: квадрат.Вариант 1:  треугольник . Вариант 2:  круг . Вариант 3:  квадрат .",
+        "feedbackSpeech": "Это квадрат."
+      },
+      {
+        "id": "perception_2",
+        "prompt": "Найди фигуру: треугольник.",
+        "options": [
+          "●",
+          "■",
+          "▲"
+        ],
+        "answer": 2,
+        "explanation": "Это треугольник.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_2",
+        "feedbackAudio": "perception_2_explain",
+        "minAge": 3,
+        "speech": "Найди фигуру: треугольник.Вариант 1:  круг . Вариант 2:  квадрат . Вариант 3:  треугольник .",
+        "feedbackSpeech": "Это треугольник."
+      },
+      {
+        "id": "perception_3",
+        "prompt": "Найди красный цвет.",
+        "options": [
+          "жёлтый",
+          "синий",
+          "красный",
+          "зелёный"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: красный.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_3",
+        "feedbackAudio": "perception_3_explain",
+        "minAge": 3,
+        "speech": "Найди красный цвет.Вариант 1: жёлтый. Вариант 2: синий. Вариант 3: красный. Вариант 4: зелёный.",
+        "feedbackSpeech": "Правильный ответ: красный."
+      },
+      {
+        "id": "perception_4",
+        "prompt": "Найди синий цвет.",
+        "options": [
+          "жёлтый",
+          "синий",
+          "красный",
+          "зелёный"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: синий.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_4",
+        "feedbackAudio": "perception_4_explain",
+        "minAge": 3,
+        "speech": "Найди синий цвет.Вариант 1: жёлтый. Вариант 2: синий. Вариант 3: красный. Вариант 4: зелёный.",
+        "feedbackSpeech": "Правильный ответ: синий."
+      },
+      {
+        "id": "perception_5",
+        "prompt": "Найди зелёный цвет.",
+        "options": [
+          "жёлтый",
+          "синий",
+          "зелёный",
+          "красный"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: зелёный.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_5",
+        "feedbackAudio": "perception_5_explain",
+        "minAge": 3,
+        "speech": "Найди зелёный цвет.Вариант 1: жёлтый. Вариант 2: синий. Вариант 3: зелёный. Вариант 4: красный.",
+        "feedbackSpeech": "Правильный ответ: зелёный."
+      },
+      {
+        "id": "perception_6",
+        "prompt": "Найди жёлтый цвет.",
+        "options": [
+          "зелёный",
+          "жёлтый",
+          "красный",
+          "синий"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: жёлтый.",
+        "visual": "",
+        "memory": false,
+        "audio": "perception_6",
+        "feedbackAudio": "perception_6_explain",
+        "minAge": 3,
+        "speech": "Найди жёлтый цвет.Вариант 1: зелёный. Вариант 2: жёлтый. Вариант 3: красный. Вариант 4: синий.",
+        "feedbackSpeech": "Правильный ответ: жёлтый."
+      },
+      {
+        "id": "perception_7",
+        "prompt": "Выбери самый большой круг.",
+        "options": [
+          "средний круг",
+          "маленький круг",
+          "большой круг"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: большой круг.",
+        "visual": "sizes",
+        "memory": false,
+        "audio": "perception_7",
+        "feedbackAudio": "perception_7_explain",
+        "minAge": 3,
+        "speech": "Выбери самый большой круг.Вариант 1: средний круг. Вариант 2: маленький круг. Вариант 3: большой круг.",
+        "feedbackSpeech": "Правильный ответ: большой круг."
+      }
+    ]
+  },
+  {
+    "id": "sorting",
+    "title": "Сравнение и сортировка",
+    "minAge": 3,
+    "description": "Ищем пары и общий признак.",
+    "questions": [
+      {
+        "id": "sorting_0",
+        "prompt": "Найди такую же фигуру, как образец.",
+        "options": [
+          "■",
+          "■■",
+          "●"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ●.",
+        "visual": "●",
+        "memory": false,
+        "audio": "sorting_0",
+        "feedbackAudio": "sorting_0_explain",
+        "minAge": 3,
+        "speech": "Найди такую же фигуру, как образец. Образец:  круг .Вариант 1:  квадрат . Вариант 2:  квадрат  квадрат . Вариант 3:  круг .",
+        "feedbackSpeech": "Правильный ответ:  круг ."
+      },
+      {
+        "id": "sorting_1",
+        "prompt": "Найди такую же фигуру, как образец.",
+        "options": [
+          "●●",
+          "●",
+          "▲"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ▲.",
+        "visual": "▲",
+        "memory": false,
+        "audio": "sorting_1",
+        "feedbackAudio": "sorting_1_explain",
+        "minAge": 3,
+        "speech": "Найди такую же фигуру, как образец. Образец:  треугольник .Вариант 1:  круг  круг . Вариант 2:  круг . Вариант 3:  треугольник .",
+        "feedbackSpeech": "Правильный ответ:  треугольник ."
+      },
+      {
+        "id": "sorting_2",
+        "prompt": "Найди такую же фигуру, как образец.",
+        "options": [
+          "■",
+          "▲▲",
+          "▲"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ■.",
+        "visual": "■",
+        "memory": false,
+        "audio": "sorting_2",
+        "feedbackAudio": "sorting_2_explain",
+        "minAge": 3,
+        "speech": "Найди такую же фигуру, как образец. Образец:  квадрат .Вариант 1:  квадрат . Вариант 2:  треугольник  треугольник . Вариант 3:  треугольник .",
+        "feedbackSpeech": "Правильный ответ:  квадрат ."
+      },
+      {
+        "id": "sorting_3",
+        "prompt": "Какой предмет — фрукт?",
+        "options": [
+          "мяч",
+          "стул",
+          "яблоко"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: яблоко.",
+        "visual": "",
+        "memory": false,
+        "audio": "sorting_3",
+        "feedbackAudio": "sorting_3_explain",
+        "minAge": 3,
+        "speech": "Какой предмет — фрукт?Вариант 1: мяч. Вариант 2: стул. Вариант 3: яблоко.",
+        "feedbackSpeech": "Правильный ответ: яблоко."
+      },
+      {
+        "id": "sorting_4",
+        "prompt": "Какое животное — птица?",
+        "options": [
+          "кошка",
+          "воробей",
+          "собака"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: воробей.",
+        "visual": "",
+        "memory": false,
+        "audio": "sorting_4",
+        "feedbackAudio": "sorting_4_explain",
+        "minAge": 3,
+        "speech": "Какое животное — птица?Вариант 1: кошка. Вариант 2: воробей. Вариант 3: собака.",
+        "feedbackSpeech": "Правильный ответ: воробей."
+      },
+      {
+        "id": "sorting_5",
+        "prompt": "Что относится к одежде?",
+        "options": [
+          "кровать",
+          "шапка",
+          "ложка"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: шапка.",
+        "visual": "",
+        "memory": false,
+        "audio": "sorting_5",
+        "feedbackAudio": "sorting_5_explain",
+        "minAge": 3,
+        "speech": "Что относится к одежде?Вариант 1: кровать. Вариант 2: шапка. Вариант 3: ложка.",
+        "feedbackSpeech": "Правильный ответ: шапка."
+      },
+      {
+        "id": "sorting_6",
+        "prompt": "Что лишнее: яблоко, груша, стул?",
+        "options": [
+          "стул",
+          "груша",
+          "яблоко"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: стул.",
+        "visual": "",
+        "memory": false,
+        "audio": "sorting_6",
+        "feedbackAudio": "sorting_6_explain",
+        "minAge": 3,
+        "speech": "Что лишнее: яблоко, груша, стул?Вариант 1: стул. Вариант 2: груша. Вариант 3: яблоко.",
+        "feedbackSpeech": "Правильный ответ: стул."
+      }
+    ]
+  },
+  {
+    "id": "quantity",
+    "title": "Первое количество",
+    "minAge": 3,
+    "description": "Считаем видимые предметы до пяти.",
+    "questions": [
+      {
+        "id": "quantity_0",
+        "prompt": "Сколько кружков на картинке?",
+        "options": [
+          "1",
+          "0",
+          "3",
+          "2"
+        ],
+        "answer": 0,
+        "explanation": "Кружков: 1.",
+        "visual": "● ",
+        "memory": false,
+        "audio": "quantity_0",
+        "feedbackAudio": "quantity_0_explain",
+        "minAge": 3,
+        "speech": "Сколько кружков на картинке? Образец:  круг  .Вариант 1: 1. Вариант 2: 0. Вариант 3: 3. Вариант 4: 2.",
+        "feedbackSpeech": "Кружков: 1."
+      },
+      {
+        "id": "quantity_1",
+        "prompt": "Сколько кружков на картинке?",
+        "options": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "answer": 1,
+        "explanation": "Кружков: 2.",
+        "visual": "● ● ",
+        "memory": false,
+        "audio": "quantity_1",
+        "feedbackAudio": "quantity_1_explain",
+        "minAge": 3,
+        "speech": "Сколько кружков на картинке? Образец:  круг   круг  .Вариант 1: 1. Вариант 2: 2. Вариант 3: 3. Вариант 4: 4.",
+        "feedbackSpeech": "Кружков: 2."
+      },
+      {
+        "id": "quantity_2",
+        "prompt": "Сколько кружков на картинке?",
+        "options": [
+          "4",
+          "3",
+          "2",
+          "5"
+        ],
+        "answer": 1,
+        "explanation": "Кружков: 3.",
+        "visual": "● ● ● ",
+        "memory": false,
+        "audio": "quantity_2",
+        "feedbackAudio": "quantity_2_explain",
+        "minAge": 3,
+        "speech": "Сколько кружков на картинке? Образец:  круг   круг   круг  .Вариант 1: 4. Вариант 2: 3. Вариант 3: 2. Вариант 4: 5.",
+        "feedbackSpeech": "Кружков: 3."
+      },
+      {
+        "id": "quantity_3",
+        "prompt": "Сколько кружков на картинке?",
+        "options": [
+          "6",
+          "4",
+          "5",
+          "3"
+        ],
+        "answer": 1,
+        "explanation": "Кружков: 4.",
+        "visual": "● ● ● ● ",
+        "memory": false,
+        "audio": "quantity_3",
+        "feedbackAudio": "quantity_3_explain",
+        "minAge": 3,
+        "speech": "Сколько кружков на картинке? Образец:  круг   круг   круг   круг  .Вариант 1: 6. Вариант 2: 4. Вариант 3: 5. Вариант 4: 3.",
+        "feedbackSpeech": "Кружков: 4."
+      },
+      {
+        "id": "quantity_4",
+        "prompt": "Сколько кружков на картинке?",
+        "options": [
+          "4",
+          "6",
+          "7",
+          "5"
+        ],
+        "answer": 3,
+        "explanation": "Кружков: 5.",
+        "visual": "● ● ● ● ● ",
+        "memory": false,
+        "audio": "quantity_4",
+        "feedbackAudio": "quantity_4_explain",
+        "minAge": 3,
+        "speech": "Сколько кружков на картинке? Образец:  круг   круг   круг   круг   круг  .Вариант 1: 4. Вариант 2: 6. Вариант 3: 7. Вариант 4: 5.",
+        "feedbackSpeech": "Кружков: 5."
+      },
+      {
+        "id": "quantity_5",
+        "prompt": "Где кружков больше?",
+        "options": [
+          "●",
+          "● ● ",
+          "● "
+        ],
+        "answer": 1,
+        "explanation": "Сравни группы, считая кружки.",
+        "visual": "",
+        "memory": false,
+        "audio": "quantity_5",
+        "feedbackAudio": "quantity_5_explain",
+        "minAge": 3,
+        "speech": "Где кружков больше?Вариант 1:  круг . Вариант 2:  круг   круг  . Вариант 3:  круг  .",
+        "feedbackSpeech": "Сравни группы, считая кружки."
+      },
+      {
+        "id": "quantity_6",
+        "prompt": "Где кружков больше?",
+        "options": [
+          "● ● ● ",
+          "●",
+          "● ● "
+        ],
+        "answer": 0,
+        "explanation": "Сравни группы, считая кружки.",
+        "visual": "",
+        "memory": false,
+        "audio": "quantity_6",
+        "feedbackAudio": "quantity_6_explain",
+        "minAge": 3,
+        "speech": "Где кружков больше?Вариант 1:  круг   круг   круг  . Вариант 2:  круг . Вариант 3:  круг   круг  .",
+        "feedbackSpeech": "Сравни группы, считая кружки."
+      },
+      {
+        "id": "quantity_7",
+        "prompt": "Где кружков больше?",
+        "options": [
+          "● ● ● ● ",
+          "●",
+          "● ● ● "
+        ],
+        "answer": 0,
+        "explanation": "Сравни группы, считая кружки.",
+        "visual": "",
+        "memory": false,
+        "audio": "quantity_7",
+        "feedbackAudio": "quantity_7_explain",
+        "minAge": 3,
+        "speech": "Где кружков больше?Вариант 1:  круг   круг   круг   круг  . Вариант 2:  круг . Вариант 3:  круг   круг   круг  .",
+        "feedbackSpeech": "Сравни группы, считая кружки."
+      }
+    ]
+  },
+  {
+    "id": "vocabulary",
+    "title": "Словарь на слух",
+    "minAge": 3,
+    "description": "Слушаем название предмета и находим изображение.",
+    "questions": [
+      {
+        "id": "vocabulary_0",
+        "prompt": "Найди: яблоко.",
+        "options": [
+          "🐈",
+          "🍎",
+          "⚽"
+        ],
+        "answer": 1,
+        "explanation": "Это яблоко.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_0",
+        "feedbackAudio": "vocabulary_0_explain",
+        "minAge": 3,
+        "speech": "Найди: яблоко.Вариант 1:  кошка . Вариант 2:  яблоко . Вариант 3:  мяч .",
+        "feedbackSpeech": "Это яблоко."
+      },
+      {
+        "id": "vocabulary_1",
+        "prompt": "Найди: мяч.",
+        "options": [
+          "🐈",
+          "⚽",
+          "🍎"
+        ],
+        "answer": 1,
+        "explanation": "Это мяч.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_1",
+        "feedbackAudio": "vocabulary_1_explain",
+        "minAge": 3,
+        "speech": "Найди: мяч.Вариант 1:  кошка . Вариант 2:  мяч . Вариант 3:  яблоко .",
+        "feedbackSpeech": "Это мяч."
+      },
+      {
+        "id": "vocabulary_2",
+        "prompt": "Найди: кошка.",
+        "options": [
+          "🐈",
+          "🍎",
+          "⚽"
+        ],
+        "answer": 0,
+        "explanation": "Это кошка.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_2",
+        "feedbackAudio": "vocabulary_2_explain",
+        "minAge": 3,
+        "speech": "Найди: кошка.Вариант 1:  кошка . Вариант 2:  яблоко . Вариант 3:  мяч .",
+        "feedbackSpeech": "Это кошка."
+      },
+      {
+        "id": "vocabulary_3",
+        "prompt": "Найди: собака.",
+        "options": [
+          "🍎",
+          "⚽",
+          "🐕"
+        ],
+        "answer": 2,
+        "explanation": "Это собака.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_3",
+        "feedbackAudio": "vocabulary_3_explain",
+        "minAge": 3,
+        "speech": "Найди: собака.Вариант 1:  яблоко . Вариант 2:  мяч . Вариант 3:  собака .",
+        "feedbackSpeech": "Это собака."
+      },
+      {
+        "id": "vocabulary_4",
+        "prompt": "Найди: дом.",
+        "options": [
+          "⚽",
+          "🍎",
+          "🏠"
+        ],
+        "answer": 2,
+        "explanation": "Это дом.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_4",
+        "feedbackAudio": "vocabulary_4_explain",
+        "minAge": 3,
+        "speech": "Найди: дом.Вариант 1:  мяч . Вариант 2:  яблоко . Вариант 3:  дом .",
+        "feedbackSpeech": "Это дом."
+      },
+      {
+        "id": "vocabulary_5",
+        "prompt": "Найди: дерево.",
+        "options": [
+          "⚽",
+          "🌳",
+          "🍎"
+        ],
+        "answer": 1,
+        "explanation": "Это дерево.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_5",
+        "feedbackAudio": "vocabulary_5_explain",
+        "minAge": 3,
+        "speech": "Найди: дерево.Вариант 1:  мяч . Вариант 2:  дерево . Вариант 3:  яблоко .",
+        "feedbackSpeech": "Это дерево."
+      },
+      {
+        "id": "vocabulary_6",
+        "prompt": "Найди: машина.",
+        "options": [
+          "🚗",
+          "🍎",
+          "⚽"
+        ],
+        "answer": 0,
+        "explanation": "Это машина.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_6",
+        "feedbackAudio": "vocabulary_6_explain",
+        "minAge": 3,
+        "speech": "Найди: машина.Вариант 1:  машина . Вариант 2:  яблоко . Вариант 3:  мяч .",
+        "feedbackSpeech": "Это машина."
+      },
+      {
+        "id": "vocabulary_7",
+        "prompt": "Найди: рыба.",
+        "options": [
+          "🍎",
+          "⚽",
+          "🐟"
+        ],
+        "answer": 2,
+        "explanation": "Это рыба.",
+        "visual": "",
+        "memory": false,
+        "audio": "vocabulary_7",
+        "feedbackAudio": "vocabulary_7_explain",
+        "minAge": 3,
+        "speech": "Найди: рыба.Вариант 1:  яблоко . Вариант 2:  мяч . Вариант 3:  рыба .",
+        "feedbackSpeech": "Это рыба."
+      }
+    ]
+  },
+  {
+    "id": "attention",
+    "title": "Внимание",
+    "minAge": 3,
+    "description": "Находим образец среди похожих узоров.",
+    "questions": [
+      {
+        "id": "attention_0",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "● ■ ●",
+          "● ■",
+          "■ ● ■"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ● ■.",
+        "visual": "● ■",
+        "memory": false,
+        "audio": "attention_0",
+        "feedbackAudio": "attention_0_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  круг   квадрат .Вариант 1:  круг   квадрат   круг . Вариант 2:  круг   квадрат . Вариант 3:  квадрат   круг   квадрат .",
+        "feedbackSpeech": "Правильный ответ:  круг   квадрат ."
+      },
+      {
+        "id": "attention_1",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "▲ ●",
+          "▲ ● ●",
+          "■ ▲ ●"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ▲ ●.",
+        "visual": "▲ ●",
+        "memory": false,
+        "audio": "attention_1",
+        "feedbackAudio": "attention_1_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  треугольник   круг .Вариант 1:  треугольник   круг . Вариант 2:  треугольник   круг   круг . Вариант 3:  квадрат   треугольник   круг .",
+        "feedbackSpeech": "Правильный ответ:  треугольник   круг ."
+      },
+      {
+        "id": "attention_2",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "■ ▲",
+          "■ ▲ ●",
+          "■ ■ ▲"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ■ ▲.",
+        "visual": "■ ▲",
+        "memory": false,
+        "audio": "attention_2",
+        "feedbackAudio": "attention_2_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  квадрат   треугольник .Вариант 1:  квадрат   треугольник . Вариант 2:  квадрат   треугольник   круг . Вариант 3:  квадрат   квадрат   треугольник .",
+        "feedbackSpeech": "Правильный ответ:  квадрат   треугольник ."
+      },
+      {
+        "id": "attention_3",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "■ ● ● ■",
+          "● ● ■ ●",
+          "● ● ■"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ● ● ■.",
+        "visual": "● ● ■",
+        "memory": false,
+        "audio": "attention_3",
+        "feedbackAudio": "attention_3_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  круг   круг   квадрат .Вариант 1:  квадрат   круг   круг   квадрат . Вариант 2:  круг   круг   квадрат   круг . Вариант 3:  круг   круг   квадрат .",
+        "feedbackSpeech": "Правильный ответ:  круг   круг   квадрат ."
+      },
+      {
+        "id": "attention_4",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "■ ▲ ■ ▲",
+          "▲ ■ ▲",
+          "▲ ■ ▲ ●"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ▲ ■ ▲.",
+        "visual": "▲ ■ ▲",
+        "memory": false,
+        "audio": "attention_4",
+        "feedbackAudio": "attention_4_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  треугольник   квадрат   треугольник .Вариант 1:  квадрат   треугольник   квадрат   треугольник . Вариант 2:  треугольник   квадрат   треугольник . Вариант 3:  треугольник   квадрат   треугольник   круг .",
+        "feedbackSpeech": "Правильный ответ:  треугольник   квадрат   треугольник ."
+      },
+      {
+        "id": "attention_5",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "■ ● ■",
+          "■ ● ■ ●",
+          "■ ■ ● ■"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ■ ● ■.",
+        "visual": "■ ● ■",
+        "memory": false,
+        "audio": "attention_5",
+        "feedbackAudio": "attention_5_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  квадрат   круг   квадрат .Вариант 1:  квадрат   круг   квадрат . Вариант 2:  квадрат   круг   квадрат   круг . Вариант 3:  квадрат   квадрат   круг   квадрат .",
+        "feedbackSpeech": "Правильный ответ:  квадрат   круг   квадрат ."
+      },
+      {
+        "id": "attention_6",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "● ▲ ■",
+          "● ▲ ■ ●",
+          "■ ● ▲ ■"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ● ▲ ■.",
+        "visual": "● ▲ ■",
+        "memory": false,
+        "audio": "attention_6",
+        "feedbackAudio": "attention_6_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  круг   треугольник   квадрат .Вариант 1:  круг   треугольник   квадрат . Вариант 2:  круг   треугольник   квадрат   круг . Вариант 3:  квадрат   круг   треугольник   квадрат .",
+        "feedbackSpeech": "Правильный ответ:  круг   треугольник   квадрат ."
+      },
+      {
+        "id": "attention_7",
+        "prompt": "Найди точно такой же узор, как образец.",
+        "options": [
+          "▲ ▲ ●",
+          "▲ ▲ ● ●",
+          "■ ▲ ▲ ●"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ▲ ▲ ●.",
+        "visual": "▲ ▲ ●",
+        "memory": false,
+        "audio": "attention_7",
+        "feedbackAudio": "attention_7_explain",
+        "minAge": 3,
+        "speech": "Найди точно такой же узор, как образец. Образец:  треугольник   треугольник   круг .Вариант 1:  треугольник   треугольник   круг . Вариант 2:  треугольник   треугольник   круг   круг . Вариант 3:  квадрат   треугольник   треугольник   круг .",
+        "feedbackSpeech": "Правильный ответ:  треугольник   треугольник   круг ."
+      }
+    ]
+  },
+  {
+    "id": "space",
+    "title": "Пространство",
+    "minAge": 3,
+    "description": "Находим положение фигуры на схеме.",
+    "questions": [
+      {
+        "id": "space_0",
+        "prompt": "Где круг относительно квадрата?",
+        "options": [
+          "сверху",
+          "слева",
+          "снизу",
+          "справа"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: сверху.",
+        "visual": "●\n\n■",
+        "memory": false,
+        "audio": "space_0",
+        "feedbackAudio": "space_0_explain",
+        "minAge": 3,
+        "speech": "Где круг относительно квадрата? Образец:  круг . .  квадрат .Вариант 1: сверху. Вариант 2: слева. Вариант 3: снизу. Вариант 4: справа.",
+        "feedbackSpeech": "Правильный ответ: сверху."
+      },
+      {
+        "id": "space_1",
+        "prompt": "Где круг относительно квадрата?",
+        "options": [
+          "снизу",
+          "справа",
+          "слева",
+          "сверху"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: снизу.",
+        "visual": "■\n\n●",
+        "memory": false,
+        "audio": "space_1",
+        "feedbackAudio": "space_1_explain",
+        "minAge": 3,
+        "speech": "Где круг относительно квадрата? Образец:  квадрат . .  круг .Вариант 1: снизу. Вариант 2: справа. Вариант 3: слева. Вариант 4: сверху.",
+        "feedbackSpeech": "Правильный ответ: снизу."
+      },
+      {
+        "id": "space_2",
+        "prompt": "Где круг относительно квадрата?",
+        "options": [
+          "сверху",
+          "снизу",
+          "справа",
+          "слева"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: слева.",
+        "visual": "●       ■",
+        "memory": false,
+        "audio": "space_2",
+        "feedbackAudio": "space_2_explain",
+        "minAge": 3,
+        "speech": "Где круг относительно квадрата? Образец:  круг         квадрат .Вариант 1: сверху. Вариант 2: снизу. Вариант 3: справа. Вариант 4: слева.",
+        "feedbackSpeech": "Правильный ответ: слева."
+      },
+      {
+        "id": "space_3",
+        "prompt": "Где круг относительно квадрата?",
+        "options": [
+          "снизу",
+          "сверху",
+          "слева",
+          "справа"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: справа.",
+        "visual": "■       ●",
+        "memory": false,
+        "audio": "space_3",
+        "feedbackAudio": "space_3_explain",
+        "minAge": 3,
+        "speech": "Где круг относительно квадрата? Образец:  квадрат         круг .Вариант 1: снизу. Вариант 2: сверху. Вариант 3: слева. Вариант 4: справа.",
+        "feedbackSpeech": "Правильный ответ: справа."
+      }
+    ]
+  },
+  {
+    "id": "counting",
+    "title": "Числа и счёт",
+    "minAge": 5,
+    "description": "Числовой ряд и состав числа до двадцати.",
+    "questions": [
+      {
+        "id": "counting_0",
+        "prompt": "Какое число идёт после 1?",
+        "options": [
+          "1",
+          "3",
+          "4",
+          "2"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_0",
+        "feedbackAudio": "counting_0_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 1?Вариант 1: 1. Вариант 2: 3. Вариант 3: 4. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_1",
+        "prompt": "Какое число идёт после 2?",
+        "options": [
+          "4",
+          "2",
+          "5",
+          "3"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_1",
+        "feedbackAudio": "counting_1_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 2?Вариант 1: 4. Вариант 2: 2. Вариант 3: 5. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "counting_2",
+        "prompt": "Какое число идёт после 3?",
+        "options": [
+          "6",
+          "4",
+          "5",
+          "3"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_2",
+        "feedbackAudio": "counting_2_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 3?Вариант 1: 6. Вариант 2: 4. Вариант 3: 5. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "counting_3",
+        "prompt": "Какое число идёт после 4?",
+        "options": [
+          "7",
+          "4",
+          "6",
+          "5"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_3",
+        "feedbackAudio": "counting_3_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 4?Вариант 1: 7. Вариант 2: 4. Вариант 3: 6. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "counting_4",
+        "prompt": "Какое число идёт после 5?",
+        "options": [
+          "5",
+          "8",
+          "7",
+          "6"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 6.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_4",
+        "feedbackAudio": "counting_4_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 5?Вариант 1: 5. Вариант 2: 8. Вариант 3: 7. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 6."
+      },
+      {
+        "id": "counting_5",
+        "prompt": "Какое число идёт после 6?",
+        "options": [
+          "7",
+          "6",
+          "9",
+          "8"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 7.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_5",
+        "feedbackAudio": "counting_5_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 6?Вариант 1: 7. Вариант 2: 6. Вариант 3: 9. Вариант 4: 8.",
+        "feedbackSpeech": "Правильный ответ: 7."
+      },
+      {
+        "id": "counting_6",
+        "prompt": "Какое число идёт после 7?",
+        "options": [
+          "8",
+          "7",
+          "10",
+          "9"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_6",
+        "feedbackAudio": "counting_6_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 7?Вариант 1: 8. Вариант 2: 7. Вариант 3: 10. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "counting_7",
+        "prompt": "Какое число идёт после 8?",
+        "options": [
+          "9",
+          "8",
+          "10",
+          "11"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 9.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_7",
+        "feedbackAudio": "counting_7_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 8?Вариант 1: 9. Вариант 2: 8. Вариант 3: 10. Вариант 4: 11.",
+        "feedbackSpeech": "Правильный ответ: 9."
+      },
+      {
+        "id": "counting_8",
+        "prompt": "Какое число идёт после 9?",
+        "options": [
+          "9",
+          "11",
+          "10",
+          "12"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 10.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_8",
+        "feedbackAudio": "counting_8_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 9?Вариант 1: 9. Вариант 2: 11. Вариант 3: 10. Вариант 4: 12.",
+        "feedbackSpeech": "Правильный ответ: 10."
+      },
+      {
+        "id": "counting_9",
+        "prompt": "Какое число идёт после 10?",
+        "options": [
+          "10",
+          "12",
+          "13",
+          "11"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 11.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_9",
+        "feedbackAudio": "counting_9_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 10?Вариант 1: 10. Вариант 2: 12. Вариант 3: 13. Вариант 4: 11.",
+        "feedbackSpeech": "Правильный ответ: 11."
+      },
+      {
+        "id": "counting_10",
+        "prompt": "Какое число идёт после 11?",
+        "options": [
+          "13",
+          "14",
+          "12",
+          "11"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 12.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_10",
+        "feedbackAudio": "counting_10_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 11?Вариант 1: 13. Вариант 2: 14. Вариант 3: 12. Вариант 4: 11.",
+        "feedbackSpeech": "Правильный ответ: 12."
+      },
+      {
+        "id": "counting_11",
+        "prompt": "Какое число идёт после 12?",
+        "options": [
+          "14",
+          "12",
+          "13",
+          "15"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 13.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_11",
+        "feedbackAudio": "counting_11_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 12?Вариант 1: 14. Вариант 2: 12. Вариант 3: 13. Вариант 4: 15.",
+        "feedbackSpeech": "Правильный ответ: 13."
+      },
+      {
+        "id": "counting_12",
+        "prompt": "Какое число идёт после 13?",
+        "options": [
+          "15",
+          "14",
+          "13",
+          "16"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 14.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_12",
+        "feedbackAudio": "counting_12_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 13?Вариант 1: 15. Вариант 2: 14. Вариант 3: 13. Вариант 4: 16.",
+        "feedbackSpeech": "Правильный ответ: 14."
+      },
+      {
+        "id": "counting_13",
+        "prompt": "Какое число идёт после 14?",
+        "options": [
+          "15",
+          "16",
+          "17",
+          "14"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 15.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_13",
+        "feedbackAudio": "counting_13_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 14?Вариант 1: 15. Вариант 2: 16. Вариант 3: 17. Вариант 4: 14.",
+        "feedbackSpeech": "Правильный ответ: 15."
+      },
+      {
+        "id": "counting_14",
+        "prompt": "Какое число идёт после 15?",
+        "options": [
+          "17",
+          "15",
+          "18",
+          "16"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 16.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_14",
+        "feedbackAudio": "counting_14_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 15?Вариант 1: 17. Вариант 2: 15. Вариант 3: 18. Вариант 4: 16.",
+        "feedbackSpeech": "Правильный ответ: 16."
+      },
+      {
+        "id": "counting_15",
+        "prompt": "Какое число идёт после 16?",
+        "options": [
+          "19",
+          "16",
+          "17",
+          "18"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 17.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_15",
+        "feedbackAudio": "counting_15_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 16?Вариант 1: 19. Вариант 2: 16. Вариант 3: 17. Вариант 4: 18.",
+        "feedbackSpeech": "Правильный ответ: 17."
+      },
+      {
+        "id": "counting_16",
+        "prompt": "Какое число идёт после 17?",
+        "options": [
+          "19",
+          "18",
+          "17",
+          "20"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 18.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_16",
+        "feedbackAudio": "counting_16_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 17?Вариант 1: 19. Вариант 2: 18. Вариант 3: 17. Вариант 4: 20.",
+        "feedbackSpeech": "Правильный ответ: 18."
+      },
+      {
+        "id": "counting_17",
+        "prompt": "Какое число идёт после 18?",
+        "options": [
+          "19",
+          "21",
+          "18",
+          "20"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 19.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_17",
+        "feedbackAudio": "counting_17_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 18?Вариант 1: 19. Вариант 2: 21. Вариант 3: 18. Вариант 4: 20.",
+        "feedbackSpeech": "Правильный ответ: 19."
+      },
+      {
+        "id": "counting_18",
+        "prompt": "Какое число идёт после 19?",
+        "options": [
+          "22",
+          "20",
+          "19",
+          "21"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_18",
+        "feedbackAudio": "counting_18_explain",
+        "minAge": 5,
+        "speech": "Какое число идёт после 19?Вариант 1: 22. Вариант 2: 20. Вариант 3: 19. Вариант 4: 21.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "counting_19",
+        "prompt": "Сколько нужно добавить к 0, чтобы получилось 2?",
+        "options": [
+          "3",
+          "1",
+          "2",
+          "4"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_19",
+        "feedbackAudio": "counting_19_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 0, чтобы получилось 2?Вариант 1: 3. Вариант 2: 1. Вариант 3: 2. Вариант 4: 4.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_20",
+        "prompt": "Сколько нужно добавить к 1, чтобы получилось 3?",
+        "options": [
+          "1",
+          "3",
+          "4",
+          "2"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_20",
+        "feedbackAudio": "counting_20_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 1, чтобы получилось 3?Вариант 1: 1. Вариант 2: 3. Вариант 3: 4. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_21",
+        "prompt": "Сколько нужно добавить к 2, чтобы получилось 4?",
+        "options": [
+          "4",
+          "2",
+          "3",
+          "1"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_21",
+        "feedbackAudio": "counting_21_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 2, чтобы получилось 4?Вариант 1: 4. Вариант 2: 2. Вариант 3: 3. Вариант 4: 1.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_22",
+        "prompt": "Сколько нужно добавить к 3, чтобы получилось 5?",
+        "options": [
+          "1",
+          "3",
+          "4",
+          "2"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_22",
+        "feedbackAudio": "counting_22_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 3, чтобы получилось 5?Вариант 1: 1. Вариант 2: 3. Вариант 3: 4. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_23",
+        "prompt": "Сколько нужно добавить к 4, чтобы получилось 6?",
+        "options": [
+          "2",
+          "1",
+          "3",
+          "4"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_23",
+        "feedbackAudio": "counting_23_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 4, чтобы получилось 6?Вариант 1: 2. Вариант 2: 1. Вариант 3: 3. Вариант 4: 4.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_24",
+        "prompt": "Сколько нужно добавить к 5, чтобы получилось 7?",
+        "options": [
+          "4",
+          "2",
+          "3",
+          "1"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_24",
+        "feedbackAudio": "counting_24_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 5, чтобы получилось 7?Вариант 1: 4. Вариант 2: 2. Вариант 3: 3. Вариант 4: 1.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_25",
+        "prompt": "Сколько нужно добавить к 6, чтобы получилось 8?",
+        "options": [
+          "1",
+          "4",
+          "3",
+          "2"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_25",
+        "feedbackAudio": "counting_25_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 6, чтобы получилось 8?Вариант 1: 1. Вариант 2: 4. Вариант 3: 3. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_26",
+        "prompt": "Сколько нужно добавить к 7, чтобы получилось 9?",
+        "options": [
+          "3",
+          "2",
+          "4",
+          "1"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_26",
+        "feedbackAudio": "counting_26_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 7, чтобы получилось 9?Вариант 1: 3. Вариант 2: 2. Вариант 3: 4. Вариант 4: 1.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "counting_27",
+        "prompt": "Сколько нужно добавить к 8, чтобы получилось 10?",
+        "options": [
+          "1",
+          "4",
+          "3",
+          "2"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "counting_27",
+        "feedbackAudio": "counting_27_explain",
+        "minAge": 5,
+        "speech": "Сколько нужно добавить к 8, чтобы получилось 10?Вариант 1: 1. Вариант 2: 4. Вариант 3: 3. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      }
+    ]
+  },
+  {
+    "id": "arithmetic",
+    "title": "Сложение и вычитание",
+    "minAge": 5,
+    "description": "От небольших чисел к вычислениям в пределах ста.",
+    "questions": [
+      {
+        "id": "arithmetic_0",
+        "prompt": "3 + 2 = ?",
+        "options": [
+          "7",
+          "5",
+          "4",
+          "6"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_0",
+        "feedbackAudio": "arithmetic_0_explain",
+        "minAge": 5,
+        "speech": "3  плюс  2  равно  ?Вариант 1: 7. Вариант 2: 5. Вариант 3: 4. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "arithmetic_1",
+        "prompt": "3 − 2 = ?",
+        "options": [
+          "1",
+          "3",
+          "2",
+          "0"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 1.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_1",
+        "feedbackAudio": "arithmetic_1_explain",
+        "minAge": 5,
+        "speech": "3  минус  2  равно  ?Вариант 1: 1. Вариант 2: 3. Вариант 3: 2. Вариант 4: 0.",
+        "feedbackSpeech": "Правильный ответ: 1."
+      },
+      {
+        "id": "arithmetic_2",
+        "prompt": "2 + 1 = ?",
+        "options": [
+          "2",
+          "4",
+          "5",
+          "3"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_2",
+        "feedbackAudio": "arithmetic_2_explain",
+        "minAge": 5,
+        "speech": "2  плюс  1  равно  ?Вариант 1: 2. Вариант 2: 4. Вариант 3: 5. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "arithmetic_3",
+        "prompt": "2 − 1 = ?",
+        "options": [
+          "2",
+          "1",
+          "3",
+          "0"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 1.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_3",
+        "feedbackAudio": "arithmetic_3_explain",
+        "minAge": 5,
+        "speech": "2  минус  1  равно  ?Вариант 1: 2. Вариант 2: 1. Вариант 3: 3. Вариант 4: 0.",
+        "feedbackSpeech": "Правильный ответ: 1."
+      },
+      {
+        "id": "arithmetic_4",
+        "prompt": "2 + 2 = ?",
+        "options": [
+          "4",
+          "5",
+          "6",
+          "3"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_4",
+        "feedbackAudio": "arithmetic_4_explain",
+        "minAge": 5,
+        "speech": "2  плюс  2  равно  ?Вариант 1: 4. Вариант 2: 5. Вариант 3: 6. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "arithmetic_5",
+        "prompt": "2 − 2 = ?",
+        "options": [
+          "2",
+          "0",
+          "3",
+          "1"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 0.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_5",
+        "feedbackAudio": "arithmetic_5_explain",
+        "minAge": 5,
+        "speech": "2  минус  2  равно  ?Вариант 1: 2. Вариант 2: 0. Вариант 3: 3. Вариант 4: 1.",
+        "feedbackSpeech": "Правильный ответ: 0."
+      },
+      {
+        "id": "arithmetic_6",
+        "prompt": "8 + 2 = ?",
+        "options": [
+          "10",
+          "12",
+          "11",
+          "9"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 10.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_6",
+        "feedbackAudio": "arithmetic_6_explain",
+        "minAge": 6,
+        "speech": "8  плюс  2  равно  ?Вариант 1: 10. Вариант 2: 12. Вариант 3: 11. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 10."
+      },
+      {
+        "id": "arithmetic_7",
+        "prompt": "8 − 2 = ?",
+        "options": [
+          "5",
+          "6",
+          "8",
+          "7"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 6.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_7",
+        "feedbackAudio": "arithmetic_7_explain",
+        "minAge": 6,
+        "speech": "8  минус  2  равно  ?Вариант 1: 5. Вариант 2: 6. Вариант 3: 8. Вариант 4: 7.",
+        "feedbackSpeech": "Правильный ответ: 6."
+      },
+      {
+        "id": "arithmetic_8",
+        "prompt": "7 + 1 = ?",
+        "options": [
+          "7",
+          "8",
+          "10",
+          "9"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_8",
+        "feedbackAudio": "arithmetic_8_explain",
+        "minAge": 6,
+        "speech": "7  плюс  1  равно  ?Вариант 1: 7. Вариант 2: 8. Вариант 3: 10. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "arithmetic_9",
+        "prompt": "7 − 1 = ?",
+        "options": [
+          "6",
+          "7",
+          "8",
+          "5"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 6.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_9",
+        "feedbackAudio": "arithmetic_9_explain",
+        "minAge": 6,
+        "speech": "7  минус  1  равно  ?Вариант 1: 6. Вариант 2: 7. Вариант 3: 8. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 6."
+      },
+      {
+        "id": "arithmetic_10",
+        "prompt": "5 + 5 = ?",
+        "options": [
+          "12",
+          "9",
+          "11",
+          "10"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 10.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_10",
+        "feedbackAudio": "arithmetic_10_explain",
+        "minAge": 6,
+        "speech": "5  плюс  5  равно  ?Вариант 1: 12. Вариант 2: 9. Вариант 3: 11. Вариант 4: 10.",
+        "feedbackSpeech": "Правильный ответ: 10."
+      },
+      {
+        "id": "arithmetic_11",
+        "prompt": "5 − 5 = ?",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 0.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_11",
+        "feedbackAudio": "arithmetic_11_explain",
+        "minAge": 6,
+        "speech": "5  минус  5  равно  ?Вариант 1: 0. Вариант 2: 1. Вариант 3: 2. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 0."
+      },
+      {
+        "id": "arithmetic_12",
+        "prompt": "18 + 2 = ?",
+        "options": [
+          "21",
+          "19",
+          "22",
+          "20"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_12",
+        "feedbackAudio": "arithmetic_12_explain",
+        "minAge": 7,
+        "speech": "18  плюс  2  равно  ?Вариант 1: 21. Вариант 2: 19. Вариант 3: 22. Вариант 4: 20.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "arithmetic_13",
+        "prompt": "18 − 2 = ?",
+        "options": [
+          "16",
+          "15",
+          "18",
+          "17"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 16.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_13",
+        "feedbackAudio": "arithmetic_13_explain",
+        "minAge": 7,
+        "speech": "18  минус  2  равно  ?Вариант 1: 16. Вариант 2: 15. Вариант 3: 18. Вариант 4: 17.",
+        "feedbackSpeech": "Правильный ответ: 16."
+      },
+      {
+        "id": "arithmetic_14",
+        "prompt": "17 + 1 = ?",
+        "options": [
+          "20",
+          "19",
+          "17",
+          "18"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 18.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_14",
+        "feedbackAudio": "arithmetic_14_explain",
+        "minAge": 7,
+        "speech": "17  плюс  1  равно  ?Вариант 1: 20. Вариант 2: 19. Вариант 3: 17. Вариант 4: 18.",
+        "feedbackSpeech": "Правильный ответ: 18."
+      },
+      {
+        "id": "arithmetic_15",
+        "prompt": "17 − 1 = ?",
+        "options": [
+          "16",
+          "15",
+          "17",
+          "18"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 16.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_15",
+        "feedbackAudio": "arithmetic_15_explain",
+        "minAge": 7,
+        "speech": "17  минус  1  равно  ?Вариант 1: 16. Вариант 2: 15. Вариант 3: 17. Вариант 4: 18.",
+        "feedbackSpeech": "Правильный ответ: 16."
+      },
+      {
+        "id": "arithmetic_16",
+        "prompt": "10 + 10 = ?",
+        "options": [
+          "22",
+          "19",
+          "20",
+          "21"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_16",
+        "feedbackAudio": "arithmetic_16_explain",
+        "minAge": 7,
+        "speech": "10  плюс  10  равно  ?Вариант 1: 22. Вариант 2: 19. Вариант 3: 20. Вариант 4: 21.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "arithmetic_17",
+        "prompt": "10 − 10 = ?",
+        "options": [
+          "2",
+          "0",
+          "1",
+          "3"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 0.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_17",
+        "feedbackAudio": "arithmetic_17_explain",
+        "minAge": 7,
+        "speech": "10  минус  10  равно  ?Вариант 1: 2. Вариант 2: 0. Вариант 3: 1. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 0."
+      },
+      {
+        "id": "arithmetic_18",
+        "prompt": "98 + 2 = ?",
+        "options": [
+          "101",
+          "102",
+          "99",
+          "100"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 100.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_18",
+        "feedbackAudio": "arithmetic_18_explain",
+        "minAge": 8,
+        "speech": "98  плюс  2  равно  ?Вариант 1: 101. Вариант 2: 102. Вариант 3: 99. Вариант 4: 100.",
+        "feedbackSpeech": "Правильный ответ: 100."
+      },
+      {
+        "id": "arithmetic_19",
+        "prompt": "98 − 2 = ?",
+        "options": [
+          "97",
+          "98",
+          "96",
+          "95"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 96.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_19",
+        "feedbackAudio": "arithmetic_19_explain",
+        "minAge": 8,
+        "speech": "98  минус  2  равно  ?Вариант 1: 97. Вариант 2: 98. Вариант 3: 96. Вариант 4: 95.",
+        "feedbackSpeech": "Правильный ответ: 96."
+      },
+      {
+        "id": "arithmetic_20",
+        "prompt": "97 + 1 = ?",
+        "options": [
+          "100",
+          "98",
+          "97",
+          "99"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 98.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_20",
+        "feedbackAudio": "arithmetic_20_explain",
+        "minAge": 8,
+        "speech": "97  плюс  1  равно  ?Вариант 1: 100. Вариант 2: 98. Вариант 3: 97. Вариант 4: 99.",
+        "feedbackSpeech": "Правильный ответ: 98."
+      },
+      {
+        "id": "arithmetic_21",
+        "prompt": "97 − 1 = ?",
+        "options": [
+          "97",
+          "98",
+          "96",
+          "95"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 96.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_21",
+        "feedbackAudio": "arithmetic_21_explain",
+        "minAge": 8,
+        "speech": "97  минус  1  равно  ?Вариант 1: 97. Вариант 2: 98. Вариант 3: 96. Вариант 4: 95.",
+        "feedbackSpeech": "Правильный ответ: 96."
+      },
+      {
+        "id": "arithmetic_22",
+        "prompt": "50 + 50 = ?",
+        "options": [
+          "100",
+          "99",
+          "102",
+          "101"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 100.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_22",
+        "feedbackAudio": "arithmetic_22_explain",
+        "minAge": 8,
+        "speech": "50  плюс  50  равно  ?Вариант 1: 100. Вариант 2: 99. Вариант 3: 102. Вариант 4: 101.",
+        "feedbackSpeech": "Правильный ответ: 100."
+      },
+      {
+        "id": "arithmetic_23",
+        "prompt": "50 − 50 = ?",
+        "options": [
+          "1",
+          "3",
+          "2",
+          "0"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 0.",
+        "visual": "",
+        "memory": false,
+        "audio": "arithmetic_23",
+        "feedbackAudio": "arithmetic_23_explain",
+        "minAge": 8,
+        "speech": "50  минус  50  равно  ?Вариант 1: 1. Вариант 2: 3. Вариант 3: 2. Вариант 4: 0.",
+        "feedbackSpeech": "Правильный ответ: 0."
+      }
+    ]
+  },
+  {
+    "id": "reading_start",
+    "title": "Подготовка к чтению",
+    "minAge": 5,
+    "description": "Узнаём буквы, слоги и простые слова. Без проверки произношения.",
+    "questions": [
+      {
+        "id": "reading_start_0",
+        "prompt": "С какой буквы начинается слово «арбуз»?",
+        "options": [
+          "К",
+          "М",
+          "А"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: А.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_0",
+        "feedbackAudio": "reading_start_0_explain",
+        "minAge": 5,
+        "speech": "С какой буквы начинается слово «арбуз»?Вариант 1: К. Вариант 2: М. Вариант 3: А.",
+        "feedbackSpeech": "Правильный ответ: А."
+      },
+      {
+        "id": "reading_start_1",
+        "prompt": "С какой буквы начинается слово «мама»?",
+        "options": [
+          "А",
+          "М",
+          "К"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: М.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_1",
+        "feedbackAudio": "reading_start_1_explain",
+        "minAge": 5,
+        "speech": "С какой буквы начинается слово «мама»?Вариант 1: А. Вариант 2: М. Вариант 3: К.",
+        "feedbackSpeech": "Правильный ответ: М."
+      },
+      {
+        "id": "reading_start_2",
+        "prompt": "С какой буквы начинается слово «кот»?",
+        "options": [
+          "А",
+          "К",
+          "М"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: К.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_2",
+        "feedbackAudio": "reading_start_2_explain",
+        "minAge": 5,
+        "speech": "С какой буквы начинается слово «кот»?Вариант 1: А. Вариант 2: К. Вариант 3: М.",
+        "feedbackSpeech": "Правильный ответ: К."
+      },
+      {
+        "id": "reading_start_3",
+        "prompt": "С какой буквы начинается слово «сок»?",
+        "options": [
+          "М",
+          "А",
+          "С"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: С.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_3",
+        "feedbackAudio": "reading_start_3_explain",
+        "minAge": 5,
+        "speech": "С какой буквы начинается слово «сок»?Вариант 1: М. Вариант 2: А. Вариант 3: С.",
+        "feedbackSpeech": "Правильный ответ: С."
+      },
+      {
+        "id": "reading_start_4",
+        "prompt": "С какой буквы начинается слово «дом»?",
+        "options": [
+          "М",
+          "А",
+          "Д"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: Д.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_4",
+        "feedbackAudio": "reading_start_4_explain",
+        "minAge": 5,
+        "speech": "С какой буквы начинается слово «дом»?Вариант 1: М. Вариант 2: А. Вариант 3: Д.",
+        "feedbackSpeech": "Правильный ответ: Д."
+      },
+      {
+        "id": "reading_start_5",
+        "prompt": "С какой буквы начинается слово «рак»?",
+        "options": [
+          "Р",
+          "М",
+          "А"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: Р.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_5",
+        "feedbackAudio": "reading_start_5_explain",
+        "minAge": 5,
+        "speech": "С какой буквы начинается слово «рак»?Вариант 1: Р. Вариант 2: М. Вариант 3: А.",
+        "feedbackSpeech": "Правильный ответ: Р."
+      },
+      {
+        "id": "reading_start_6",
+        "prompt": "Выбери слово из слогов МА и МА.",
+        "options": [
+          "рама",
+          "маша",
+          "мама"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: мама.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_6",
+        "feedbackAudio": "reading_start_6_explain",
+        "minAge": 5,
+        "speech": "Выбери слово из слогов МА и МА.Вариант 1: рама. Вариант 2: маша. Вариант 3: мама.",
+        "feedbackSpeech": "Правильный ответ: мама."
+      },
+      {
+        "id": "reading_start_7",
+        "prompt": "Выбери слово из слогов РА и МА.",
+        "options": [
+          "рыба",
+          "мама",
+          "рама"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: рама.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_7",
+        "feedbackAudio": "reading_start_7_explain",
+        "minAge": 5,
+        "speech": "Выбери слово из слогов РА и МА.Вариант 1: рыба. Вариант 2: мама. Вариант 3: рама.",
+        "feedbackSpeech": "Правильный ответ: рама."
+      },
+      {
+        "id": "reading_start_8",
+        "prompt": "Какое слово состоит из одного слога?",
+        "options": [
+          "мама",
+          "кот",
+          "машина"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: кот.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_start_8",
+        "feedbackAudio": "reading_start_8_explain",
+        "minAge": 5,
+        "speech": "Какое слово состоит из одного слога?Вариант 1: мама. Вариант 2: кот. Вариант 3: машина.",
+        "feedbackSpeech": "Правильный ответ: кот."
+      }
+    ]
+  },
+  {
+    "id": "logic",
+    "title": "Логика и закономерности",
+    "minAge": 5,
+    "description": "Продолжаем ряды и рассуждаем по условиям.",
+    "questions": [
+      {
+        "id": "logic_0",
+        "prompt": "Продолжи ряд. Что стоит на месте вопроса?",
+        "options": [
+          "■",
+          "●",
+          "◆"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ●.",
+        "visual": "● ■ ● ■ ?",
+        "memory": false,
+        "audio": "logic_0",
+        "feedbackAudio": "logic_0_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд. Что стоит на месте вопроса? Образец:  круг   квадрат   круг   квадрат  ?.Вариант 1:  квадрат . Вариант 2:  круг . Вариант 3:  ромб .",
+        "feedbackSpeech": "Правильный ответ:  круг ."
+      },
+      {
+        "id": "logic_1",
+        "prompt": "Продолжи ряд. Что стоит на месте вопроса?",
+        "options": [
+          "●",
+          "▲",
+          "◆"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ▲.",
+        "visual": "▲ ● ▲ ● ?",
+        "memory": false,
+        "audio": "logic_1",
+        "feedbackAudio": "logic_1_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд. Что стоит на месте вопроса? Образец:  треугольник   круг   треугольник   круг  ?.Вариант 1:  круг . Вариант 2:  треугольник . Вариант 3:  ромб .",
+        "feedbackSpeech": "Правильный ответ:  треугольник ."
+      },
+      {
+        "id": "logic_2",
+        "prompt": "Продолжи ряд. Что стоит на месте вопроса?",
+        "options": [
+          "◆",
+          "▲",
+          "■"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ■.",
+        "visual": "■ ▲ ■ ▲ ?",
+        "memory": false,
+        "audio": "logic_2",
+        "feedbackAudio": "logic_2_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд. Что стоит на месте вопроса? Образец:  квадрат   треугольник   квадрат   треугольник  ?.Вариант 1:  ромб . Вариант 2:  треугольник . Вариант 3:  квадрат .",
+        "feedbackSpeech": "Правильный ответ:  квадрат ."
+      },
+      {
+        "id": "logic_3",
+        "prompt": "Продолжи ряд: 2, 4, 6, …",
+        "options": [
+          "10",
+          "8",
+          "7",
+          "9"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "",
+        "memory": false,
+        "audio": "logic_3",
+        "feedbackAudio": "logic_3_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд: 2, 4, 6,  дальше Вариант 1: 10. Вариант 2: 8. Вариант 3: 7. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "logic_4",
+        "prompt": "Продолжи ряд: 3, 6, 9, …",
+        "options": [
+          "11",
+          "12",
+          "13",
+          "14"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 12.",
+        "visual": "",
+        "memory": false,
+        "audio": "logic_4",
+        "feedbackAudio": "logic_4_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд: 3, 6, 9,  дальше Вариант 1: 11. Вариант 2: 12. Вариант 3: 13. Вариант 4: 14.",
+        "feedbackSpeech": "Правильный ответ: 12."
+      },
+      {
+        "id": "logic_5",
+        "prompt": "Продолжи ряд: 5, 10, 15, …",
+        "options": [
+          "22",
+          "19",
+          "21",
+          "20"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "logic_5",
+        "feedbackAudio": "logic_5_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд: 5, 10, 15,  дальше Вариант 1: 22. Вариант 2: 19. Вариант 3: 21. Вариант 4: 20.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "logic_6",
+        "prompt": "Продолжи ряд: 10, 20, 30, …",
+        "options": [
+          "41",
+          "40",
+          "39",
+          "42"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 40.",
+        "visual": "",
+        "memory": false,
+        "audio": "logic_6",
+        "feedbackAudio": "logic_6_explain",
+        "minAge": 5,
+        "speech": "Продолжи ряд: 10, 20, 30,  дальше Вариант 1: 41. Вариант 2: 40. Вариант 3: 39. Вариант 4: 42.",
+        "feedbackSpeech": "Правильный ответ: 40."
+      },
+      {
+        "id": "logic_7",
+        "prompt": "Все мячи в коробке синие. Мяч взяли из этой коробки. Какого он цвета?",
+        "options": [
+          "нельзя определить",
+          "красного",
+          "синего"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: синего.",
+        "visual": "",
+        "memory": false,
+        "audio": "logic_7",
+        "feedbackAudio": "logic_7_explain",
+        "minAge": 5,
+        "speech": "Все мячи в коробке синие. Мяч взяли из этой коробки. Какого он цвета?Вариант 1: нельзя определить. Вариант 2: красного. Вариант 3: синего.",
+        "feedbackSpeech": "Правильный ответ: синего."
+      }
+    ]
+  },
+  {
+    "id": "memory",
+    "title": "Память на последовательности",
+    "minAge": 5,
+    "description": "Запоминаем короткий образец и узнаём его после скрытия.",
+    "questions": [
+      {
+        "id": "memory_0",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "● ■ ■",
+          "● ■",
+          "■ ● ●"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ● ■.",
+        "visual": "● ■",
+        "memory": true,
+        "audio": "memory_0",
+        "feedbackAudio": "memory_0_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  круг   квадрат ."
+      },
+      {
+        "id": "memory_1",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "▲ ● ■",
+          "● ▲ ●",
+          "▲ ●"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ▲ ●.",
+        "visual": "▲ ●",
+        "memory": true,
+        "audio": "memory_1",
+        "feedbackAudio": "memory_1_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  треугольник   круг ."
+      },
+      {
+        "id": "memory_2",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "■ ▲ ● ■",
+          "● ▲ ■ ●",
+          "■ ▲ ●"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ■ ▲ ●.",
+        "visual": "■ ▲ ●",
+        "memory": true,
+        "audio": "memory_2",
+        "feedbackAudio": "memory_2_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  квадрат   треугольник   круг ."
+      },
+      {
+        "id": "memory_3",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "● ● ■",
+          "● ● ■ ■",
+          "■ ● ● ●"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ● ● ■.",
+        "visual": "● ● ■",
+        "memory": true,
+        "audio": "memory_3",
+        "feedbackAudio": "memory_3_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  круг   круг   квадрат ."
+      },
+      {
+        "id": "memory_4",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "▲ ■ ▲ ●",
+          "▲ ■ ▲",
+          "▲ ■ ▲ ■"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ▲ ■ ▲.",
+        "visual": "▲ ■ ▲",
+        "memory": true,
+        "audio": "memory_4",
+        "feedbackAudio": "memory_4_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  треугольник   квадрат   треугольник ."
+      },
+      {
+        "id": "memory_5",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "■ ● ▲ ■ ■",
+          "■ ● ▲ ■",
+          "■ ▲ ● ■ ●"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ■ ● ▲ ■.",
+        "visual": "■ ● ▲ ■",
+        "memory": true,
+        "audio": "memory_5",
+        "feedbackAudio": "memory_5_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  квадрат   круг   треугольник   квадрат ."
+      },
+      {
+        "id": "memory_6",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "● ▲ ● ■ ■",
+          "● ▲ ● ■",
+          "■ ● ▲ ● ●"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ● ▲ ● ■.",
+        "visual": "● ▲ ● ■",
+        "memory": true,
+        "audio": "memory_6",
+        "feedbackAudio": "memory_6_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  круг   треугольник   круг   квадрат ."
+      },
+      {
+        "id": "memory_7",
+        "prompt": "Запомни образец. Когда он исчезнет, выбери такой же.",
+        "options": [
+          "▲ ● ■ ▲",
+          "▲ ● ■ ▲ ■",
+          "▲ ■ ● ▲ ●"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ▲ ● ■ ▲.",
+        "visual": "▲ ● ■ ▲",
+        "memory": true,
+        "audio": "memory_7",
+        "feedbackAudio": "memory_7_explain",
+        "minAge": 5,
+        "speech": "Запомни образец. Когда он исчезнет, выбери такой же. Когда запомнишь, нажми кнопку Запомнил — выбрать ответ.",
+        "feedbackSpeech": "Правильный ответ:  треугольник   круг   квадрат   треугольник ."
+      }
+    ]
+  },
+  {
+    "id": "world",
+    "title": "Окружающий мир",
+    "minAge": 5,
+    "description": "Животные, растения, времена года и части суток.",
+    "questions": [
+      {
+        "id": "world_0",
+        "prompt": "Кто кормит детёнышей молоком?",
+        "options": [
+          "кошка",
+          "воробей",
+          "щука"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: кошка.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_0",
+        "feedbackAudio": "world_0_explain",
+        "minAge": 5,
+        "speech": "Кто кормит детёнышей молоком?Вариант 1: кошка. Вариант 2: воробей. Вариант 3: щука.",
+        "feedbackSpeech": "Правильный ответ: кошка."
+      },
+      {
+        "id": "world_1",
+        "prompt": "Что нужно растению для фотосинтеза?",
+        "options": [
+          "свет",
+          "песок без воды",
+          "темнота"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: свет.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_1",
+        "feedbackAudio": "world_1_explain",
+        "minAge": 5,
+        "speech": "Что нужно растению для фотосинтеза?Вариант 1: свет. Вариант 2: песок без воды. Вариант 3: темнота.",
+        "feedbackSpeech": "Правильный ответ: свет."
+      },
+      {
+        "id": "world_2",
+        "prompt": "Какое время года идёт после зимы?",
+        "options": [
+          "весна",
+          "осень",
+          "лето"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: весна.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_2",
+        "feedbackAudio": "world_2_explain",
+        "minAge": 5,
+        "speech": "Какое время года идёт после зимы?Вариант 1: весна. Вариант 2: осень. Вариант 3: лето.",
+        "feedbackSpeech": "Правильный ответ: весна."
+      },
+      {
+        "id": "world_3",
+        "prompt": "Какое время суток идёт после утра?",
+        "options": [
+          "ночь",
+          "вечер",
+          "день"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: день.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_3",
+        "feedbackAudio": "world_3_explain",
+        "minAge": 5,
+        "speech": "Какое время суток идёт после утра?Вариант 1: ночь. Вариант 2: вечер. Вариант 3: день.",
+        "feedbackSpeech": "Правильный ответ: день."
+      },
+      {
+        "id": "world_4",
+        "prompt": "Какое животное живёт в воде и дышит жабрами?",
+        "options": [
+          "рыба",
+          "воробей",
+          "кошка"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: рыба.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_4",
+        "feedbackAudio": "world_4_explain",
+        "minAge": 5,
+        "speech": "Какое животное живёт в воде и дышит жабрами?Вариант 1: рыба. Вариант 2: воробей. Вариант 3: кошка.",
+        "feedbackSpeech": "Правильный ответ: рыба."
+      },
+      {
+        "id": "world_5",
+        "prompt": "Что вырастает из жёлудя?",
+        "options": [
+          "берёза",
+          "дуб",
+          "ель"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: дуб.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_5",
+        "feedbackAudio": "world_5_explain",
+        "minAge": 5,
+        "speech": "Что вырастает из жёлудя?Вариант 1: берёза. Вариант 2: дуб. Вариант 3: ель.",
+        "feedbackSpeech": "Правильный ответ: дуб."
+      },
+      {
+        "id": "world_6",
+        "prompt": "Какая птица не умеет летать?",
+        "options": [
+          "воробей",
+          "пингвин",
+          "ласточка"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: пингвин.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_6",
+        "feedbackAudio": "world_6_explain",
+        "minAge": 5,
+        "speech": "Какая птица не умеет летать?Вариант 1: воробей. Вариант 2: пингвин. Вариант 3: ласточка.",
+        "feedbackSpeech": "Правильный ответ: пингвин."
+      },
+      {
+        "id": "world_7",
+        "prompt": "Что является частью растения?",
+        "options": [
+          "лапа",
+          "крыло",
+          "корень"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: корень.",
+        "visual": "",
+        "memory": false,
+        "audio": "world_7",
+        "feedbackAudio": "world_7_explain",
+        "minAge": 5,
+        "speech": "Что является частью растения?Вариант 1: лапа. Вариант 2: крыло. Вариант 3: корень.",
+        "feedbackSpeech": "Правильный ответ: корень."
+      }
+    ]
+  },
+  {
+    "id": "construction",
+    "title": "Узоры и конструирование",
+    "minAge": 5,
+    "description": "Выбираем недостающую деталь по точному образцу.",
+    "questions": [
+      {
+        "id": "construction_0",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы строки совпали?",
+        "options": [
+          "★",
+          "●",
+          "■"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ■.",
+        "visual": "● ■ ●\n● ? ●",
+        "memory": false,
+        "audio": "construction_0",
+        "feedbackAudio": "construction_0_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы строки совпали? Образец:  круг   квадрат   круг .  круг  ?  круг .Вариант 1:  звезда . Вариант 2:  круг . Вариант 3:  квадрат .",
+        "feedbackSpeech": "Правильный ответ:  квадрат ."
+      },
+      {
+        "id": "construction_1",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали?",
+        "options": [
+          "★",
+          "■",
+          "●"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ●.",
+        "visual": "● ■\n? ■",
+        "memory": false,
+        "audio": "construction_1",
+        "feedbackAudio": "construction_1_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали? Образец:  круг   квадрат . ?  квадрат .Вариант 1:  звезда . Вариант 2:  квадрат . Вариант 3:  круг .",
+        "feedbackSpeech": "Правильный ответ:  круг ."
+      },
+      {
+        "id": "construction_2",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы строки совпали?",
+        "options": [
+          "★",
+          "▲",
+          "●"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ●.",
+        "visual": "▲ ● ▲\n▲ ? ▲",
+        "memory": false,
+        "audio": "construction_2",
+        "feedbackAudio": "construction_2_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы строки совпали? Образец:  треугольник   круг   треугольник .  треугольник  ?  треугольник .Вариант 1:  звезда . Вариант 2:  треугольник . Вариант 3:  круг .",
+        "feedbackSpeech": "Правильный ответ:  круг ."
+      },
+      {
+        "id": "construction_3",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали?",
+        "options": [
+          "★",
+          "▲",
+          "●"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ▲.",
+        "visual": "▲ ●\n? ●",
+        "memory": false,
+        "audio": "construction_3",
+        "feedbackAudio": "construction_3_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали? Образец:  треугольник   круг . ?  круг .Вариант 1:  звезда . Вариант 2:  треугольник . Вариант 3:  круг .",
+        "feedbackSpeech": "Правильный ответ:  треугольник ."
+      },
+      {
+        "id": "construction_4",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы строки совпали?",
+        "options": [
+          "■",
+          "★",
+          "▲"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ▲.",
+        "visual": "■ ▲ ■\n■ ? ■",
+        "memory": false,
+        "audio": "construction_4",
+        "feedbackAudio": "construction_4_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы строки совпали? Образец:  квадрат   треугольник   квадрат .  квадрат  ?  квадрат .Вариант 1:  квадрат . Вариант 2:  звезда . Вариант 3:  треугольник .",
+        "feedbackSpeech": "Правильный ответ:  треугольник ."
+      },
+      {
+        "id": "construction_5",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали?",
+        "options": [
+          "▲",
+          "■",
+          "★"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: ■.",
+        "visual": "■ ▲\n? ▲",
+        "memory": false,
+        "audio": "construction_5",
+        "feedbackAudio": "construction_5_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали? Образец:  квадрат   треугольник . ?  треугольник .Вариант 1:  треугольник . Вариант 2:  квадрат . Вариант 3:  звезда .",
+        "feedbackSpeech": "Правильный ответ:  квадрат ."
+      },
+      {
+        "id": "construction_6",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы строки совпали?",
+        "options": [
+          "◆",
+          "★",
+          "■"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ■.",
+        "visual": "◆ ■ ◆\n◆ ? ◆",
+        "memory": false,
+        "audio": "construction_6",
+        "feedbackAudio": "construction_6_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы строки совпали? Образец:  ромб   квадрат   ромб .  ромб  ?  ромб .Вариант 1:  ромб . Вариант 2:  звезда . Вариант 3:  квадрат .",
+        "feedbackSpeech": "Правильный ответ:  квадрат ."
+      },
+      {
+        "id": "construction_7",
+        "prompt": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали?",
+        "options": [
+          "★",
+          "■",
+          "◆"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ◆.",
+        "visual": "◆ ■\n? ■",
+        "memory": false,
+        "audio": "construction_7",
+        "feedbackAudio": "construction_7_explain",
+        "minAge": 5,
+        "speech": "Какой элемент нужен вместо вопроса, чтобы столбцы совпали? Образец:  ромб   квадрат . ?  квадрат .Вариант 1:  звезда . Вариант 2:  квадрат . Вариант 3:  ромб .",
+        "feedbackSpeech": "Правильный ответ:  ромб ."
+      }
+    ]
+  },
+  {
+    "id": "math",
+    "title": "Математика и задачи",
+    "minAge": 7,
+    "description": "Разряды, равные группы, деление и задачи.",
+    "questions": [
+      {
+        "id": "math_0",
+        "prompt": "Сколько десятков в числе 12?",
+        "options": [
+          "3",
+          "0",
+          "2",
+          "1"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 1.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_0",
+        "feedbackAudio": "math_0_explain",
+        "minAge": 7,
+        "speech": "Сколько десятков в числе 12?Вариант 1: 3. Вариант 2: 0. Вариант 3: 2. Вариант 4: 1.",
+        "feedbackSpeech": "Правильный ответ: 1."
+      },
+      {
+        "id": "math_1",
+        "prompt": "Сколько десятков в числе 24?",
+        "options": [
+          "2",
+          "3",
+          "4",
+          "1"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 2.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_1",
+        "feedbackAudio": "math_1_explain",
+        "minAge": 7,
+        "speech": "Сколько десятков в числе 24?Вариант 1: 2. Вариант 2: 3. Вариант 3: 4. Вариант 4: 1.",
+        "feedbackSpeech": "Правильный ответ: 2."
+      },
+      {
+        "id": "math_2",
+        "prompt": "Сколько десятков в числе 37?",
+        "options": [
+          "5",
+          "4",
+          "3",
+          "2"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_2",
+        "feedbackAudio": "math_2_explain",
+        "minAge": 7,
+        "speech": "Сколько десятков в числе 37?Вариант 1: 5. Вариант 2: 4. Вариант 3: 3. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "math_3",
+        "prompt": "Сколько десятков в числе 56?",
+        "options": [
+          "7",
+          "5",
+          "4",
+          "6"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_3",
+        "feedbackAudio": "math_3_explain",
+        "minAge": 7,
+        "speech": "Сколько десятков в числе 56?Вариант 1: 7. Вариант 2: 5. Вариант 3: 4. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "math_4",
+        "prompt": "Сколько десятков в числе 81?",
+        "options": [
+          "10",
+          "7",
+          "8",
+          "9"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_4",
+        "feedbackAudio": "math_4_explain",
+        "minAge": 7,
+        "speech": "Сколько десятков в числе 81?Вариант 1: 10. Вариант 2: 7. Вариант 3: 8. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "math_5",
+        "prompt": "В каждой из 2 коробок по 3 карандашей. Сколько всего карандашей?",
+        "options": [
+          "5",
+          "8",
+          "6",
+          "7"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 6.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_5",
+        "feedbackAudio": "math_5_explain",
+        "minAge": 7,
+        "speech": "В каждой из 2 коробок по 3 карандашей. Сколько всего карандашей?Вариант 1: 5. Вариант 2: 8. Вариант 3: 6. Вариант 4: 7.",
+        "feedbackSpeech": "Правильный ответ: 6."
+      },
+      {
+        "id": "math_6",
+        "prompt": "6 конфет разделили поровну между 2 детьми. Сколько получил каждый?",
+        "options": [
+          "3",
+          "2",
+          "4",
+          "5"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_6",
+        "feedbackAudio": "math_6_explain",
+        "minAge": 7,
+        "speech": "6 конфет разделили поровну между 2 детьми. Сколько получил каждый?Вариант 1: 3. Вариант 2: 2. Вариант 3: 4. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "math_7",
+        "prompt": "В каждой из 3 коробок по 4 карандашей. Сколько всего карандашей?",
+        "options": [
+          "11",
+          "12",
+          "13",
+          "14"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 12.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_7",
+        "feedbackAudio": "math_7_explain",
+        "minAge": 7,
+        "speech": "В каждой из 3 коробок по 4 карандашей. Сколько всего карандашей?Вариант 1: 11. Вариант 2: 12. Вариант 3: 13. Вариант 4: 14.",
+        "feedbackSpeech": "Правильный ответ: 12."
+      },
+      {
+        "id": "math_8",
+        "prompt": "12 конфет разделили поровну между 3 детьми. Сколько получил каждый?",
+        "options": [
+          "4",
+          "3",
+          "5",
+          "6"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_8",
+        "feedbackAudio": "math_8_explain",
+        "minAge": 7,
+        "speech": "12 конфет разделили поровну между 3 детьми. Сколько получил каждый?Вариант 1: 4. Вариант 2: 3. Вариант 3: 5. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "math_9",
+        "prompt": "В каждой из 4 коробок по 5 карандашей. Сколько всего карандашей?",
+        "options": [
+          "20",
+          "22",
+          "19",
+          "21"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_9",
+        "feedbackAudio": "math_9_explain",
+        "minAge": 7,
+        "speech": "В каждой из 4 коробок по 5 карандашей. Сколько всего карандашей?Вариант 1: 20. Вариант 2: 22. Вариант 3: 19. Вариант 4: 21.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "math_10",
+        "prompt": "20 конфет разделили поровну между 4 детьми. Сколько получил каждый?",
+        "options": [
+          "6",
+          "4",
+          "5",
+          "7"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_10",
+        "feedbackAudio": "math_10_explain",
+        "minAge": 7,
+        "speech": "20 конфет разделили поровну между 4 детьми. Сколько получил каждый?Вариант 1: 6. Вариант 2: 4. Вариант 3: 5. Вариант 4: 7.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "math_11",
+        "prompt": "В каждой из 6 коробок по 3 карандашей. Сколько всего карандашей?",
+        "options": [
+          "18",
+          "17",
+          "20",
+          "19"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 18.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_11",
+        "feedbackAudio": "math_11_explain",
+        "minAge": 7,
+        "speech": "В каждой из 6 коробок по 3 карандашей. Сколько всего карандашей?Вариант 1: 18. Вариант 2: 17. Вариант 3: 20. Вариант 4: 19.",
+        "feedbackSpeech": "Правильный ответ: 18."
+      },
+      {
+        "id": "math_12",
+        "prompt": "18 конфет разделили поровну между 6 детьми. Сколько получил каждый?",
+        "options": [
+          "2",
+          "3",
+          "4",
+          "5"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_12",
+        "feedbackAudio": "math_12_explain",
+        "minAge": 7,
+        "speech": "18 конфет разделили поровну между 6 детьми. Сколько получил каждый?Вариант 1: 2. Вариант 2: 3. Вариант 3: 4. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "math_13",
+        "prompt": "В каждой из 8 коробок по 4 карандашей. Сколько всего карандашей?",
+        "options": [
+          "31",
+          "32",
+          "34",
+          "33"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 32.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_13",
+        "feedbackAudio": "math_13_explain",
+        "minAge": 7,
+        "speech": "В каждой из 8 коробок по 4 карандашей. Сколько всего карандашей?Вариант 1: 31. Вариант 2: 32. Вариант 3: 34. Вариант 4: 33.",
+        "feedbackSpeech": "Правильный ответ: 32."
+      },
+      {
+        "id": "math_14",
+        "prompt": "32 конфет разделили поровну между 8 детьми. Сколько получил каждый?",
+        "options": [
+          "6",
+          "4",
+          "5",
+          "3"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_14",
+        "feedbackAudio": "math_14_explain",
+        "minAge": 7,
+        "speech": "32 конфет разделили поровну между 8 детьми. Сколько получил каждый?Вариант 1: 6. Вариант 2: 4. Вариант 3: 5. Вариант 4: 3.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "math_15",
+        "prompt": "В каждой из 9 коробок по 5 карандашей. Сколько всего карандашей?",
+        "options": [
+          "46",
+          "45",
+          "44",
+          "47"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 45.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_15",
+        "feedbackAudio": "math_15_explain",
+        "minAge": 7,
+        "speech": "В каждой из 9 коробок по 5 карандашей. Сколько всего карандашей?Вариант 1: 46. Вариант 2: 45. Вариант 3: 44. Вариант 4: 47.",
+        "feedbackSpeech": "Правильный ответ: 45."
+      },
+      {
+        "id": "math_16",
+        "prompt": "45 конфет разделили поровну между 9 детьми. Сколько получил каждый?",
+        "options": [
+          "7",
+          "5",
+          "4",
+          "6"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "math_16",
+        "feedbackAudio": "math_16_explain",
+        "minAge": 7,
+        "speech": "45 конфет разделили поровну между 9 детьми. Сколько получил каждый?Вариант 1: 7. Вариант 2: 5. Вариант 3: 4. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      }
+    ]
+  },
+  {
+    "id": "reading",
+    "title": "Чтение и понимание текста",
+    "minAge": 7,
+    "description": "Ищем сведения и причины в коротком тексте.",
+    "questions": [
+      {
+        "id": "reading_0",
+        "prompt": "У Маши красный мяч. У Пети синий мяч.\nУ кого синий мяч?",
+        "options": [
+          "у Пети",
+          "у Маши",
+          "не сказано"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: у Пети.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_0",
+        "feedbackAudio": "reading_0_explain",
+        "minAge": 7,
+        "speech": "У Маши красный мяч. У Пети синий мяч.. У кого синий мяч?Вариант 1: у Пети. Вариант 2: у Маши. Вариант 3: не сказано.",
+        "feedbackSpeech": "Правильный ответ: у Пети."
+      },
+      {
+        "id": "reading_1",
+        "prompt": "Сначала Оля вымыла яблоко, затем разрезала его.\nЧто Оля сделала сначала?",
+        "options": [
+          "разрезала яблоко",
+          "съела яблоко",
+          "вымыла яблоко"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: вымыла яблоко.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_1",
+        "feedbackAudio": "reading_1_explain",
+        "minAge": 7,
+        "speech": "Сначала Оля вымыла яблоко, затем разрезала его.. Что Оля сделала сначала?Вариант 1: разрезала яблоко. Вариант 2: съела яблоко. Вариант 3: вымыла яблоко.",
+        "feedbackSpeech": "Правильный ответ: вымыла яблоко."
+      },
+      {
+        "id": "reading_2",
+        "prompt": "Начался дождь. Лена раскрыла зонт, чтобы не промокнуть.\nЗачем Лена раскрыла зонт?",
+        "options": [
+          "чтобы согреться",
+          "чтобы не промокнуть",
+          "чтобы спрятаться от солнца"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: чтобы не промокнуть.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_2",
+        "feedbackAudio": "reading_2_explain",
+        "minAge": 7,
+        "speech": "Начался дождь. Лена раскрыла зонт, чтобы не промокнуть.. Зачем Лена раскрыла зонт?Вариант 1: чтобы согреться. Вариант 2: чтобы не промокнуть. Вариант 3: чтобы спрятаться от солнца.",
+        "feedbackSpeech": "Правильный ответ: чтобы не промокнуть."
+      },
+      {
+        "id": "reading_3",
+        "prompt": "В библиотеке есть книги о птицах и рыбах. Дима взял книгу о птицах.\nО чём книга Димы?",
+        "options": [
+          "о птицах",
+          "о деревьях",
+          "о рыбах"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: о птицах.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_3",
+        "feedbackAudio": "reading_3_explain",
+        "minAge": 7,
+        "speech": "В библиотеке есть книги о птицах и рыбах. Дима взял книгу о птицах.. О чём книга Димы?Вариант 1: о птицах. Вариант 2: о деревьях. Вариант 3: о рыбах.",
+        "feedbackSpeech": "Правильный ответ: о птицах."
+      },
+      {
+        "id": "reading_4",
+        "prompt": "Поезд отправляется в девять. Аня пришла на вокзал в восемь.\nАня пришла раньше отправления или позже?",
+        "options": [
+          "раньше",
+          "позже",
+          "одновременно"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: раньше.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_4",
+        "feedbackAudio": "reading_4_explain",
+        "minAge": 7,
+        "speech": "Поезд отправляется в девять. Аня пришла на вокзал в восемь.. Аня пришла раньше отправления или позже?Вариант 1: раньше. Вариант 2: позже. Вариант 3: одновременно.",
+        "feedbackSpeech": "Правильный ответ: раньше."
+      },
+      {
+        "id": "reading_5",
+        "prompt": "На ветке сидели три воробья. Два улетели.\nСколько воробьёв осталось на ветке?",
+        "options": [
+          "один",
+          "три",
+          "два"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: один.",
+        "visual": "",
+        "memory": false,
+        "audio": "reading_5",
+        "feedbackAudio": "reading_5_explain",
+        "minAge": 7,
+        "speech": "На ветке сидели три воробья. Два улетели.. Сколько воробьёв осталось на ветке?Вариант 1: один. Вариант 2: три. Вариант 3: два.",
+        "feedbackSpeech": "Правильный ответ: один."
+      }
+    ]
+  },
+  {
+    "id": "russian",
+    "title": "Русский язык",
+    "minAge": 7,
+    "description": "Слоги, орфография, части речи и пунктуация.",
+    "questions": [
+      {
+        "id": "russian_0",
+        "prompt": "Выбери правильное написание.",
+        "options": [
+          "машына",
+          "мошина",
+          "машина"
+        ],
+        "answer": 2,
+        "explanation": "ЖИ и ШИ пишутся с буквой И.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_0",
+        "feedbackAudio": "russian_0_explain",
+        "minAge": 7,
+        "speech": "Выбери правильное написание.Вариант 1: машына. Вариант 2: мошина. Вариант 3: машина.",
+        "feedbackSpeech": "ЖИ и ШИ пишутся с буквой И."
+      },
+      {
+        "id": "russian_1",
+        "prompt": "Выбери правильное написание.",
+        "options": [
+          "чашка",
+          "чяшка",
+          "чашко"
+        ],
+        "answer": 0,
+        "explanation": "ЧА и ЩА пишутся с буквой А.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_1",
+        "feedbackAudio": "russian_1_explain",
+        "minAge": 7,
+        "speech": "Выбери правильное написание.Вариант 1: чашка. Вариант 2: чяшка. Вариант 3: чашко.",
+        "feedbackSpeech": "ЧА и ЩА пишутся с буквой А."
+      },
+      {
+        "id": "russian_2",
+        "prompt": "Какое слово — имя существительное?",
+        "options": [
+          "дерево",
+          "растёт",
+          "зелёный"
+        ],
+        "answer": 0,
+        "explanation": "Существительное называет предмет.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_2",
+        "feedbackAudio": "russian_2_explain",
+        "minAge": 7,
+        "speech": "Какое слово — имя существительное?Вариант 1: дерево. Вариант 2: растёт. Вариант 3: зелёный.",
+        "feedbackSpeech": "Существительное называет предмет."
+      },
+      {
+        "id": "russian_3",
+        "prompt": "Какое слово — глагол?",
+        "options": [
+          "быстрый",
+          "бежит",
+          "бег"
+        ],
+        "answer": 1,
+        "explanation": "Глагол обозначает действие.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_3",
+        "feedbackAudio": "russian_3_explain",
+        "minAge": 7,
+        "speech": "Какое слово — глагол?Вариант 1: быстрый. Вариант 2: бежит. Вариант 3: бег.",
+        "feedbackSpeech": "Глагол обозначает действие."
+      },
+      {
+        "id": "russian_4",
+        "prompt": "Выбери проверочное слово к слову «леса».",
+        "options": [
+          "лес",
+          "лесной",
+          "лиса"
+        ],
+        "answer": 0,
+        "explanation": "В слове «лес» гласная Е под ударением.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_4",
+        "feedbackAudio": "russian_4_explain",
+        "minAge": 7,
+        "speech": "Выбери проверочное слово к слову «леса».Вариант 1: лес. Вариант 2: лесной. Вариант 3: лиса.",
+        "feedbackSpeech": "В слове «лес» гласная Е под ударением."
+      },
+      {
+        "id": "russian_5",
+        "prompt": "Выбери верный вариант предложения.",
+        "options": [
+          "Маша, иди домой.",
+          "Маша иди домой.",
+          "Маша иди, домой."
+        ],
+        "answer": 0,
+        "explanation": "Обращение «Маша» отделяется запятой.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_5",
+        "feedbackAudio": "russian_5_explain",
+        "minAge": 11,
+        "speech": "Выбери верный вариант предложения.Вариант 1: Маша, иди домой.. Вариант 2: Маша иди домой.. Вариант 3: Маша иди, домой..",
+        "feedbackSpeech": "Обращение «Маша» отделяется запятой."
+      },
+      {
+        "id": "russian_6",
+        "prompt": "Выбери слово с приставкой.",
+        "options": [
+          "лес",
+          "дом",
+          "подписать"
+        ],
+        "answer": 2,
+        "explanation": "В слове «подписать» приставка ПОД.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_6",
+        "feedbackAudio": "russian_6_explain",
+        "minAge": 11,
+        "speech": "Выбери слово с приставкой.Вариант 1: лес. Вариант 2: дом. Вариант 3: подписать.",
+        "feedbackSpeech": "В слове «подписать» приставка ПОД."
+      },
+      {
+        "id": "russian_7",
+        "prompt": "Выбери правильное написание.",
+        "options": [
+          "обьявление",
+          "обявление",
+          "объявление"
+        ],
+        "answer": 2,
+        "explanation": "После приставки на согласную перед Я пишется разделительный твёрдый знак.",
+        "visual": "",
+        "memory": false,
+        "audio": "russian_7",
+        "feedbackAudio": "russian_7_explain",
+        "minAge": 11,
+        "speech": "Выбери правильное написание.Вариант 1: обьявление. Вариант 2: обявление. Вариант 3: объявление.",
+        "feedbackSpeech": "После приставки на согласную перед Я пишется разделительный твёрдый знак."
+      }
+    ]
+  },
+  {
+    "id": "measures",
+    "title": "Время и величины",
+    "minAge": 7,
+    "description": "Календарь, длительность, длина и масса.",
+    "questions": [
+      {
+        "id": "measures_0",
+        "prompt": "Сколько минут в одном часе?",
+        "options": [
+          "60",
+          "62",
+          "61",
+          "59"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 60.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_0",
+        "feedbackAudio": "measures_0_explain",
+        "minAge": 7,
+        "speech": "Сколько минут в одном часе?Вариант 1: 60. Вариант 2: 62. Вариант 3: 61. Вариант 4: 59.",
+        "feedbackSpeech": "Правильный ответ: 60."
+      },
+      {
+        "id": "measures_1",
+        "prompt": "Сколько сантиметров в одном метре?",
+        "options": [
+          "101",
+          "99",
+          "102",
+          "100"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 100.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_1",
+        "feedbackAudio": "measures_1_explain",
+        "minAge": 7,
+        "speech": "Сколько сантиметров в одном метре?Вариант 1: 101. Вариант 2: 99. Вариант 3: 102. Вариант 4: 100.",
+        "feedbackSpeech": "Правильный ответ: 100."
+      },
+      {
+        "id": "measures_2",
+        "prompt": "Сколько дней в неделе?",
+        "options": [
+          "9",
+          "7",
+          "8",
+          "6"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 7.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_2",
+        "feedbackAudio": "measures_2_explain",
+        "minAge": 7,
+        "speech": "Сколько дней в неделе?Вариант 1: 9. Вариант 2: 7. Вариант 3: 8. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 7."
+      },
+      {
+        "id": "measures_3",
+        "prompt": "Сколько месяцев в году?",
+        "options": [
+          "13",
+          "14",
+          "11",
+          "12"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 12.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_3",
+        "feedbackAudio": "measures_3_explain",
+        "minAge": 7,
+        "speech": "Сколько месяцев в году?Вариант 1: 13. Вариант 2: 14. Вариант 3: 11. Вариант 4: 12.",
+        "feedbackSpeech": "Правильный ответ: 12."
+      },
+      {
+        "id": "measures_4",
+        "prompt": "Сколько граммов в одном килограмме?",
+        "options": [
+          "1001",
+          "1002",
+          "999",
+          "1000"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 1000.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_4",
+        "feedbackAudio": "measures_4_explain",
+        "minAge": 7,
+        "speech": "Сколько граммов в одном килограмме?Вариант 1: 1001. Вариант 2: 1002. Вариант 3: 999. Вариант 4: 1000.",
+        "feedbackSpeech": "Правильный ответ: 1000."
+      },
+      {
+        "id": "measures_5",
+        "prompt": "Урок начался в 9:00 и закончился в 9:40. Сколько минут он длился?",
+        "options": [
+          "39",
+          "40",
+          "41",
+          "42"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 40.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_5",
+        "feedbackAudio": "measures_5_explain",
+        "minAge": 7,
+        "speech": "Урок начался в 9:00 и закончился в 9:40. Сколько минут он длился?Вариант 1: 39. Вариант 2: 40. Вариант 3: 41. Вариант 4: 42.",
+        "feedbackSpeech": "Правильный ответ: 40."
+      },
+      {
+        "id": "measures_6",
+        "prompt": "Сколько часов между 10:00 и 13:00?",
+        "options": [
+          "4",
+          "5",
+          "3",
+          "2"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "measures_6",
+        "feedbackAudio": "measures_6_explain",
+        "minAge": 7,
+        "speech": "Сколько часов между 10:00 и 13:00?Вариант 1: 4. Вариант 2: 5. Вариант 3: 3. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      }
+    ]
+  },
+  {
+    "id": "safety",
+    "title": "Дорожная и цифровая безопасность",
+    "minAge": 7,
+    "description": "Выбираем действие по однозначному правилу.",
+    "questions": [
+      {
+        "id": "safety_0",
+        "prompt": "Какой сигнал пешеходного светофора разрешает переход?",
+        "options": [
+          "зелёный",
+          "красный",
+          "любой"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: зелёный.",
+        "visual": "",
+        "memory": false,
+        "audio": "safety_0",
+        "feedbackAudio": "safety_0_explain",
+        "minAge": 7,
+        "speech": "Какой сигнал пешеходного светофора разрешает переход?Вариант 1: зелёный. Вариант 2: красный. Вариант 3: любой.",
+        "feedbackSpeech": "Правильный ответ: зелёный."
+      },
+      {
+        "id": "safety_1",
+        "prompt": "Что нужно сделать перед переходом дороги даже на зелёный сигнал?",
+        "options": [
+          "бежать не глядя",
+          "убедиться, что машины остановились",
+          "смотреть только на телефон"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: убедиться, что машины остановились.",
+        "visual": "",
+        "memory": false,
+        "audio": "safety_1",
+        "feedbackAudio": "safety_1_explain",
+        "minAge": 7,
+        "speech": "Что нужно сделать перед переходом дороги даже на зелёный сигнал?Вариант 1: бежать не глядя. Вариант 2: убедиться, что машины остановились. Вариант 3: смотреть только на телефон.",
+        "feedbackSpeech": "Правильный ответ: убедиться, что машины остановились."
+      },
+      {
+        "id": "safety_2",
+        "prompt": "Незнакомец просит пароль в сообщении. Что сделать?",
+        "options": [
+          "отправить часть пароля",
+          "отправить пароль",
+          "не сообщать пароль"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: не сообщать пароль.",
+        "visual": "",
+        "memory": false,
+        "audio": "safety_2",
+        "feedbackAudio": "safety_2_explain",
+        "minAge": 7,
+        "speech": "Незнакомец просит пароль в сообщении. Что сделать?Вариант 1: отправить часть пароля. Вариант 2: отправить пароль. Вариант 3: не сообщать пароль.",
+        "feedbackSpeech": "Правильный ответ: не сообщать пароль."
+      },
+      {
+        "id": "safety_3",
+        "prompt": "Какой пароль надёжнее при прочих равных?",
+        "options": [
+          "123456",
+          "имя ребёнка",
+          "длинный и уникальный"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: длинный и уникальный.",
+        "visual": "",
+        "memory": false,
+        "audio": "safety_3",
+        "feedbackAudio": "safety_3_explain",
+        "minAge": 7,
+        "speech": "Какой пароль надёжнее при прочих равных?Вариант 1: 123456. Вариант 2: имя ребёнка. Вариант 3: длинный и уникальный.",
+        "feedbackSpeech": "Правильный ответ: длинный и уникальный."
+      },
+      {
+        "id": "safety_4",
+        "prompt": "Пришло сообщение «срочно назови код из SMS». Что делать?",
+        "options": [
+          "опубликовать код",
+          "не передавать код",
+          "сразу сообщить код"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: не передавать код.",
+        "visual": "",
+        "memory": false,
+        "audio": "safety_4",
+        "feedbackAudio": "safety_4_explain",
+        "minAge": 7,
+        "speech": "Пришло сообщение «срочно назови код из SMS». Что делать?Вариант 1: опубликовать код. Вариант 2: не передавать код. Вариант 3: сразу сообщить код.",
+        "feedbackSpeech": "Правильный ответ: не передавать код."
+      },
+      {
+        "id": "safety_5",
+        "prompt": "Какой способ помогает защитить аккаунт?",
+        "options": [
+          "общедоступный пароль",
+          "двухфакторная аутентификация",
+          "один пароль для всех сайтов"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: двухфакторная аутентификация.",
+        "visual": "",
+        "memory": false,
+        "audio": "safety_5",
+        "feedbackAudio": "safety_5_explain",
+        "minAge": 7,
+        "speech": "Какой способ помогает защитить аккаунт?Вариант 1: общедоступный пароль. Вариант 2: двухфакторная аутентификация. Вариант 3: один пароль для всех сайтов.",
+        "feedbackSpeech": "Правильный ответ: двухфакторная аутентификация."
+      }
+    ]
+  },
+  {
+    "id": "english",
+    "title": "Английский язык",
+    "minAge": 7,
+    "description": "Слова, перевод и начальная грамматика.",
+    "questions": [
+      {
+        "id": "english_0",
+        "prompt": "Выбери перевод слова cat.",
+        "options": [
+          "кошка",
+          "стул",
+          "дом"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: кошка.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_0",
+        "feedbackAudio": "english_0_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова cat.Вариант 1: кошка. Вариант 2: стул. Вариант 3: дом.",
+        "feedbackSpeech": "Правильный ответ: кошка."
+      },
+      {
+        "id": "english_1",
+        "prompt": "Выбери перевод слова dog.",
+        "options": [
+          "дом",
+          "собака",
+          "стул"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: собака.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_1",
+        "feedbackAudio": "english_1_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова dog.Вариант 1: дом. Вариант 2: собака. Вариант 3: стул.",
+        "feedbackSpeech": "Правильный ответ: собака."
+      },
+      {
+        "id": "english_2",
+        "prompt": "Выбери перевод слова apple.",
+        "options": [
+          "яблоко",
+          "стул",
+          "дом"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: яблоко.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_2",
+        "feedbackAudio": "english_2_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова apple.Вариант 1: яблоко. Вариант 2: стул. Вариант 3: дом.",
+        "feedbackSpeech": "Правильный ответ: яблоко."
+      },
+      {
+        "id": "english_3",
+        "prompt": "Выбери перевод слова red.",
+        "options": [
+          "красный",
+          "дом",
+          "стул"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: красный.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_3",
+        "feedbackAudio": "english_3_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова red.Вариант 1: красный. Вариант 2: дом. Вариант 3: стул.",
+        "feedbackSpeech": "Правильный ответ: красный."
+      },
+      {
+        "id": "english_4",
+        "prompt": "Выбери перевод слова blue.",
+        "options": [
+          "синий",
+          "дом",
+          "стул"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: синий.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_4",
+        "feedbackAudio": "english_4_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова blue.Вариант 1: синий. Вариант 2: дом. Вариант 3: стул.",
+        "feedbackSpeech": "Правильный ответ: синий."
+      },
+      {
+        "id": "english_5",
+        "prompt": "Выбери перевод слова book.",
+        "options": [
+          "книга",
+          "стул",
+          "дом"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: книга.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_5",
+        "feedbackAudio": "english_5_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова book.Вариант 1: книга. Вариант 2: стул. Вариант 3: дом.",
+        "feedbackSpeech": "Правильный ответ: книга."
+      },
+      {
+        "id": "english_6",
+        "prompt": "Выбери перевод слова water.",
+        "options": [
+          "стул",
+          "вода",
+          "дом"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: вода.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_6",
+        "feedbackAudio": "english_6_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова water.Вариант 1: стул. Вариант 2: вода. Вариант 3: дом.",
+        "feedbackSpeech": "Правильный ответ: вода."
+      },
+      {
+        "id": "english_7",
+        "prompt": "Выбери перевод слова tree.",
+        "options": [
+          "дом",
+          "стул",
+          "дерево"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: дерево.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_7",
+        "feedbackAudio": "english_7_explain",
+        "minAge": 7,
+        "speech": "Выбери перевод слова tree.Вариант 1: дом. Вариант 2: стул. Вариант 3: дерево.",
+        "feedbackSpeech": "Правильный ответ: дерево."
+      },
+      {
+        "id": "english_8",
+        "prompt": "Вставь слово: She … a student.",
+        "options": [
+          "is",
+          "are",
+          "am"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: is.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_8",
+        "feedbackAudio": "english_8_explain",
+        "minAge": 7,
+        "speech": "Вставь слово: She  дальше  a student.Вариант 1: is. Вариант 2: are. Вариант 3: am.",
+        "feedbackSpeech": "Правильный ответ: is."
+      },
+      {
+        "id": "english_9",
+        "prompt": "Вставь слово: I … happy.",
+        "options": [
+          "is",
+          "are",
+          "am"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: am.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_9",
+        "feedbackAudio": "english_9_explain",
+        "minAge": 7,
+        "speech": "Вставь слово: I  дальше  happy.Вариант 1: is. Вариант 2: are. Вариант 3: am.",
+        "feedbackSpeech": "Правильный ответ: am."
+      },
+      {
+        "id": "english_10",
+        "prompt": "Выбери множественное число слова book.",
+        "options": [
+          "book",
+          "books",
+          "bookes"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: books.",
+        "visual": "",
+        "memory": false,
+        "audio": "english_10",
+        "feedbackAudio": "english_10_explain",
+        "minAge": 7,
+        "speech": "Выбери множественное число слова book.Вариант 1: book. Вариант 2: books. Вариант 3: bookes.",
+        "feedbackSpeech": "Правильный ответ: books."
+      },
+      {
+        "id": "english_11",
+        "prompt": "Выбери верный вариант.",
+        "options": [
+          "He likes apples.",
+          "He like apples.",
+          "He liking apples."
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: He likes apples..",
+        "visual": "",
+        "memory": false,
+        "audio": "english_11",
+        "feedbackAudio": "english_11_explain",
+        "minAge": 7,
+        "speech": "Выбери верный вариант.Вариант 1: He likes apples.. Вариант 2: He like apples.. Вариант 3: He liking apples..",
+        "feedbackSpeech": "Правильный ответ: He likes apples.."
+      }
+    ]
+  },
+  {
+    "id": "data",
+    "title": "Таблицы и данные",
+    "minAge": 9,
+    "description": "Читаем таблицы и делаем численные выводы.",
+    "questions": [
+      {
+        "id": "data_0",
+        "prompt": "Аня прочитала 3 книг, Боря — 5. Сколько всего книг они прочитали?",
+        "options": [
+          "9",
+          "8",
+          "10",
+          "7"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "Аня | 3\nБоря | 5",
+        "memory": false,
+        "audio": "data_0",
+        "feedbackAudio": "data_0_explain",
+        "minAge": 9,
+        "speech": "Аня прочитала 3 книг, Боря — 5. Сколько всего книг они прочитали? Образец: Аня   3. Боря   5.Вариант 1: 9. Вариант 2: 8. Вариант 3: 10. Вариант 4: 7.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "data_1",
+        "prompt": "Аня прочитала 6 книг, Боря — 2. Сколько всего книг они прочитали?",
+        "options": [
+          "9",
+          "7",
+          "8",
+          "10"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "Аня | 6\nБоря | 2",
+        "memory": false,
+        "audio": "data_1",
+        "feedbackAudio": "data_1_explain",
+        "minAge": 9,
+        "speech": "Аня прочитала 6 книг, Боря — 2. Сколько всего книг они прочитали? Образец: Аня   6. Боря   2.Вариант 1: 9. Вариант 2: 7. Вариант 3: 8. Вариант 4: 10.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "data_2",
+        "prompt": "Аня прочитала 7 книг, Боря — 8. Сколько всего книг они прочитали?",
+        "options": [
+          "15",
+          "17",
+          "16",
+          "14"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 15.",
+        "visual": "Аня | 7\nБоря | 8",
+        "memory": false,
+        "audio": "data_2",
+        "feedbackAudio": "data_2_explain",
+        "minAge": 9,
+        "speech": "Аня прочитала 7 книг, Боря — 8. Сколько всего книг они прочитали? Образец: Аня   7. Боря   8.Вариант 1: 15. Вариант 2: 17. Вариант 3: 16. Вариант 4: 14.",
+        "feedbackSpeech": "Правильный ответ: 15."
+      },
+      {
+        "id": "data_3",
+        "prompt": "Аня прочитала 12 книг, Боря — 9. Сколько всего книг они прочитали?",
+        "options": [
+          "22",
+          "23",
+          "20",
+          "21"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 21.",
+        "visual": "Аня | 12\nБоря | 9",
+        "memory": false,
+        "audio": "data_3",
+        "feedbackAudio": "data_3_explain",
+        "minAge": 9,
+        "speech": "Аня прочитала 12 книг, Боря — 9. Сколько всего книг они прочитали? Образец: Аня   12. Боря   9.Вариант 1: 22. Вариант 2: 23. Вариант 3: 20. Вариант 4: 21.",
+        "feedbackSpeech": "Правильный ответ: 21."
+      },
+      {
+        "id": "data_4",
+        "prompt": "Аня прочитала 15 книг, Боря — 20. Сколько всего книг они прочитали?",
+        "options": [
+          "37",
+          "35",
+          "36",
+          "34"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 35.",
+        "visual": "Аня | 15\nБоря | 20",
+        "memory": false,
+        "audio": "data_4",
+        "feedbackAudio": "data_4_explain",
+        "minAge": 9,
+        "speech": "Аня прочитала 15 книг, Боря — 20. Сколько всего книг они прочитали? Образец: Аня   15. Боря   20.Вариант 1: 37. Вариант 2: 35. Вариант 3: 36. Вариант 4: 34.",
+        "feedbackSpeech": "Правильный ответ: 35."
+      }
+    ]
+  },
+  {
+    "id": "finance",
+    "title": "Покупки и финансовые расчёты",
+    "minAge": 9,
+    "description": "Стоимость, сдача, скидки, комиссии и бюджет.",
+    "questions": [
+      {
+        "id": "finance_0",
+        "prompt": "Один предмет стоит 5 рублей. Сколько стоят 3 таких предмета?",
+        "options": [
+          "16",
+          "17",
+          "14",
+          "15"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 15.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_0",
+        "feedbackAudio": "finance_0_explain",
+        "minAge": 9,
+        "speech": "Один предмет стоит 5 рублей. Сколько стоят 3 таких предмета?Вариант 1: 16. Вариант 2: 17. Вариант 3: 14. Вариант 4: 15.",
+        "feedbackSpeech": "Правильный ответ: 15."
+      },
+      {
+        "id": "finance_1",
+        "prompt": "Один предмет стоит 12 рублей. Сколько стоят 4 таких предмета?",
+        "options": [
+          "49",
+          "50",
+          "47",
+          "48"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 48.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_1",
+        "feedbackAudio": "finance_1_explain",
+        "minAge": 9,
+        "speech": "Один предмет стоит 12 рублей. Сколько стоят 4 таких предмета?Вариант 1: 49. Вариант 2: 50. Вариант 3: 47. Вариант 4: 48.",
+        "feedbackSpeech": "Правильный ответ: 48."
+      },
+      {
+        "id": "finance_2",
+        "prompt": "Один предмет стоит 20 рублей. Сколько стоят 3 таких предмета?",
+        "options": [
+          "60",
+          "59",
+          "62",
+          "61"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 60.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_2",
+        "feedbackAudio": "finance_2_explain",
+        "minAge": 9,
+        "speech": "Один предмет стоит 20 рублей. Сколько стоят 3 таких предмета?Вариант 1: 60. Вариант 2: 59. Вариант 3: 62. Вариант 4: 61.",
+        "feedbackSpeech": "Правильный ответ: 60."
+      },
+      {
+        "id": "finance_3",
+        "prompt": "Один предмет стоит 30 рублей. Сколько стоят 2 таких предмета?",
+        "options": [
+          "60",
+          "62",
+          "59",
+          "61"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 60.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_3",
+        "feedbackAudio": "finance_3_explain",
+        "minAge": 9,
+        "speech": "Один предмет стоит 30 рублей. Сколько стоят 2 таких предмета?Вариант 1: 60. Вариант 2: 62. Вариант 3: 59. Вариант 4: 61.",
+        "feedbackSpeech": "Правильный ответ: 60."
+      },
+      {
+        "id": "finance_4",
+        "prompt": "Покупка стоит 70 рублей. Дали 100 рублей. Сколько рублей сдачи?",
+        "options": [
+          "29",
+          "32",
+          "30",
+          "31"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 30.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_4",
+        "feedbackAudio": "finance_4_explain",
+        "minAge": 9,
+        "speech": "Покупка стоит 70 рублей. Дали 100 рублей. Сколько рублей сдачи?Вариант 1: 29. Вариант 2: 32. Вариант 3: 30. Вариант 4: 31.",
+        "feedbackSpeech": "Правильный ответ: 30."
+      },
+      {
+        "id": "finance_5",
+        "prompt": "Цена 200 рублей. Скидка 10 процентов. Сколько рублей нужно заплатить?",
+        "options": [
+          "181",
+          "182",
+          "179",
+          "180"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 180.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_5",
+        "feedbackAudio": "finance_5_explain",
+        "minAge": 11,
+        "speech": "Цена 200 рублей. Скидка 10 процентов. Сколько рублей нужно заплатить?Вариант 1: 181. Вариант 2: 182. Вариант 3: 179. Вариант 4: 180.",
+        "feedbackSpeech": "Правильный ответ: 180."
+      },
+      {
+        "id": "finance_6",
+        "prompt": "Доход 1000 рублей, расходы 750. Сколько осталось?",
+        "options": [
+          "251",
+          "250",
+          "252",
+          "249"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 250.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_6",
+        "feedbackAudio": "finance_6_explain",
+        "minAge": 11,
+        "speech": "Доход 1000 рублей, расходы 750. Сколько осталось?Вариант 1: 251. Вариант 2: 250. Вариант 3: 252. Вариант 4: 249.",
+        "feedbackSpeech": "Правильный ответ: 250."
+      },
+      {
+        "id": "finance_7",
+        "prompt": "Перевод 1000 рублей, комиссия 2 процента сверх суммы. Сколько рублей спишут всего?",
+        "options": [
+          "1022",
+          "1021",
+          "1020",
+          "1019"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 1020.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_7",
+        "feedbackAudio": "finance_7_explain",
+        "minAge": 13,
+        "speech": "Перевод 1000 рублей, комиссия 2 процента сверх суммы. Сколько рублей спишут всего?Вариант 1: 1022. Вариант 2: 1021. Вариант 3: 1020. Вариант 4: 1019.",
+        "feedbackSpeech": "Правильный ответ: 1020."
+      },
+      {
+        "id": "finance_8",
+        "prompt": "Тариф А: 100 рублей плюс 2 рубля за минуту. За 10 минут сколько рублей заплатят?",
+        "options": [
+          "119",
+          "121",
+          "120",
+          "122"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 120.",
+        "visual": "",
+        "memory": false,
+        "audio": "finance_8",
+        "feedbackAudio": "finance_8_explain",
+        "minAge": 13,
+        "speech": "Тариф А: 100 рублей плюс 2 рубля за минуту. За 10 минут сколько рублей заплатят?Вариант 1: 119. Вариант 2: 121. Вариант 3: 120. Вариант 4: 122.",
+        "feedbackSpeech": "Правильный ответ: 120."
+      }
+    ]
+  },
+  {
+    "id": "fractions",
+    "title": "Дроби, проценты и геометрия",
+    "minAge": 11,
+    "description": "Доли, отношения, проценты и площади.",
+    "questions": [
+      {
+        "id": "fractions_0",
+        "prompt": "Сколько будет половина от 18?",
+        "options": [
+          "8",
+          "11",
+          "10",
+          "9"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 9.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_0",
+        "feedbackAudio": "fractions_0_explain",
+        "minAge": 11,
+        "speech": "Сколько будет половина от 18?Вариант 1: 8. Вариант 2: 11. Вариант 3: 10. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 9."
+      },
+      {
+        "id": "fractions_1",
+        "prompt": "Сколько будет четверть от 20?",
+        "options": [
+          "4",
+          "5",
+          "7",
+          "6"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_1",
+        "feedbackAudio": "fractions_1_explain",
+        "minAge": 11,
+        "speech": "Сколько будет четверть от 20?Вариант 1: 4. Вариант 2: 5. Вариант 3: 7. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "fractions_2",
+        "prompt": "Сколько будет 25 процентов от 200?",
+        "options": [
+          "50",
+          "51",
+          "49",
+          "52"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 50.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_2",
+        "feedbackAudio": "fractions_2_explain",
+        "minAge": 11,
+        "speech": "Сколько будет 25 процентов от 200?Вариант 1: 50. Вариант 2: 51. Вариант 3: 49. Вариант 4: 52.",
+        "feedbackSpeech": "Правильный ответ: 50."
+      },
+      {
+        "id": "fractions_3",
+        "prompt": "Прямоугольник имеет стороны 4 и 6 сантиметров. Найди площадь в квадратных сантиметрах.",
+        "options": [
+          "26",
+          "25",
+          "24",
+          "23"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 24.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_3",
+        "feedbackAudio": "fractions_3_explain",
+        "minAge": 11,
+        "speech": "Прямоугольник имеет стороны 4 и 6 сантиметров. Найди площадь в квадратных сантиметрах.Вариант 1: 26. Вариант 2: 25. Вариант 3: 24. Вариант 4: 23.",
+        "feedbackSpeech": "Правильный ответ: 24."
+      },
+      {
+        "id": "fractions_4",
+        "prompt": "Квадрат имеет сторону 5 сантиметров. Найди периметр в сантиметрах.",
+        "options": [
+          "21",
+          "20",
+          "19",
+          "22"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_4",
+        "feedbackAudio": "fractions_4_explain",
+        "minAge": 11,
+        "speech": "Квадрат имеет сторону 5 сантиметров. Найди периметр в сантиметрах.Вариант 1: 21. Вариант 2: 20. Вариант 3: 19. Вариант 4: 22.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "fractions_5",
+        "prompt": "Отношение красных шаров к синим — 2 к 3. Красных 4. Сколько синих?",
+        "options": [
+          "7",
+          "8",
+          "5",
+          "6"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 6.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_5",
+        "feedbackAudio": "fractions_5_explain",
+        "minAge": 11,
+        "speech": "Отношение красных шаров к синим — 2 к 3. Красных 4. Сколько синих?Вариант 1: 7. Вариант 2: 8. Вариант 3: 5. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 6."
+      },
+      {
+        "id": "fractions_6",
+        "prompt": "Вычисли: 0,5 + 0,25. Сколько это сотых?",
+        "options": [
+          "75",
+          "77",
+          "74",
+          "76"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 75.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_6",
+        "feedbackAudio": "fractions_6_explain",
+        "minAge": 11,
+        "speech": "Вычисли: 0,5  плюс  0,25. Сколько это сотых?Вариант 1: 75. Вариант 2: 77. Вариант 3: 74. Вариант 4: 76.",
+        "feedbackSpeech": "Правильный ответ: 75."
+      },
+      {
+        "id": "fractions_7",
+        "prompt": "Сколько будет три четверти от 12?",
+        "options": [
+          "9",
+          "10",
+          "11",
+          "8"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 9.",
+        "visual": "",
+        "memory": false,
+        "audio": "fractions_7",
+        "feedbackAudio": "fractions_7_explain",
+        "minAge": 11,
+        "speech": "Сколько будет три четверти от 12?Вариант 1: 9. Вариант 2: 10. Вариант 3: 11. Вариант 4: 8.",
+        "feedbackSpeech": "Правильный ответ: 9."
+      }
+    ]
+  },
+  {
+    "id": "algorithms",
+    "title": "Алгоритмы и информатика",
+    "minAge": 7,
+    "description": "Порядок команд, условия, циклы и логические выражения.",
+    "questions": [
+      {
+        "id": "algorithms_0",
+        "prompt": "Робот стоит в клетке 1. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?",
+        "options": [
+          "4",
+          "5",
+          "3",
+          "2"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_0",
+        "feedbackAudio": "algorithms_0_explain",
+        "minAge": 7,
+        "speech": "Робот стоит в клетке 1. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?Вариант 1: 4. Вариант 2: 5. Вариант 3: 3. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "algorithms_1",
+        "prompt": "Робот стоит в клетке 2. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?",
+        "options": [
+          "5",
+          "4",
+          "3",
+          "6"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_1",
+        "feedbackAudio": "algorithms_1_explain",
+        "minAge": 7,
+        "speech": "Робот стоит в клетке 2. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?Вариант 1: 5. Вариант 2: 4. Вариант 3: 3. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "algorithms_2",
+        "prompt": "Робот стоит в клетке 3. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?",
+        "options": [
+          "7",
+          "6",
+          "4",
+          "5"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_2",
+        "feedbackAudio": "algorithms_2_explain",
+        "minAge": 7,
+        "speech": "Робот стоит в клетке 3. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?Вариант 1: 7. Вариант 2: 6. Вариант 3: 4. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "algorithms_3",
+        "prompt": "Робот стоит в клетке 5. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?",
+        "options": [
+          "8",
+          "6",
+          "7",
+          "9"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 7.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_3",
+        "feedbackAudio": "algorithms_3_explain",
+        "minAge": 7,
+        "speech": "Робот стоит в клетке 5. Выполняет два раза команду «вперёд на одну клетку». В какой клетке он окажется?Вариант 1: 8. Вариант 2: 6. Вариант 3: 7. Вариант 4: 9.",
+        "feedbackSpeech": "Правильный ответ: 7."
+      },
+      {
+        "id": "algorithms_4",
+        "prompt": "Переменная икс равна 2. Затем икс увеличили на 3. Чему равен икс?",
+        "options": [
+          "6",
+          "7",
+          "5",
+          "4"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_4",
+        "feedbackAudio": "algorithms_4_explain",
+        "minAge": 11,
+        "speech": "Переменная икс равна 2. Затем икс увеличили на 3. Чему равен икс?Вариант 1: 6. Вариант 2: 7. Вариант 3: 5. Вариант 4: 4.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "algorithms_5",
+        "prompt": "Счётчик равен нулю. Три раза прибавили 2. Чему равен счётчик?",
+        "options": [
+          "6",
+          "8",
+          "5",
+          "7"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 6.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_5",
+        "feedbackAudio": "algorithms_5_explain",
+        "minAge": 11,
+        "speech": "Счётчик равен нулю. Три раза прибавили 2. Чему равен счётчик?Вариант 1: 6. Вариант 2: 8. Вариант 3: 5. Вариант 4: 7.",
+        "feedbackSpeech": "Правильный ответ: 6."
+      },
+      {
+        "id": "algorithms_6",
+        "prompt": "Икс равен 4. Если икс больше 3, прибавь 1, иначе вычти 1. Какой результат?",
+        "options": [
+          "4",
+          "6",
+          "5",
+          "7"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_6",
+        "feedbackAudio": "algorithms_6_explain",
+        "minAge": 11,
+        "speech": "Икс равен 4. Если икс больше 3, прибавь 1, иначе вычти 1. Какой результат?Вариант 1: 4. Вариант 2: 6. Вариант 3: 5. Вариант 4: 7.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "algorithms_7",
+        "prompt": "Двоичное число 101. Какое это число в десятичной системе?",
+        "options": [
+          "6",
+          "7",
+          "4",
+          "5"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_7",
+        "feedbackAudio": "algorithms_7_explain",
+        "minAge": 13,
+        "speech": "Двоичное число 101. Какое это число в десятичной системе?Вариант 1: 6. Вариант 2: 7. Вариант 3: 4. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "algorithms_8",
+        "prompt": "Истина И ложь. Каков результат?",
+        "options": [
+          "ложь",
+          "истина"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: ложь.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_8",
+        "feedbackAudio": "algorithms_8_explain",
+        "minAge": 13,
+        "speech": "Истина И ложь. Каков результат?Вариант 1: ложь. Вариант 2: истина.",
+        "feedbackSpeech": "Правильный ответ: ложь."
+      },
+      {
+        "id": "algorithms_9",
+        "prompt": "Истина ИЛИ ложь. Каков результат?",
+        "options": [
+          "ложь",
+          "истина"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: истина.",
+        "visual": "",
+        "memory": false,
+        "audio": "algorithms_9",
+        "feedbackAudio": "algorithms_9_explain",
+        "minAge": 13,
+        "speech": "Истина ИЛИ ложь. Каков результат?Вариант 1: ложь. Вариант 2: истина.",
+        "feedbackSpeech": "Правильный ответ: истина."
+      }
+    ]
+  },
+  {
+    "id": "algebra",
+    "title": "Алгебра, вероятность и статистика",
+    "minAge": 13,
+    "description": "Уравнения, пропорции, среднее и вероятность.",
+    "questions": [
+      {
+        "id": "algebra_0",
+        "prompt": "Реши уравнение: икс плюс 2 равно 6. Чему равен икс?",
+        "options": [
+          "3",
+          "6",
+          "4",
+          "5"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_0",
+        "feedbackAudio": "algebra_0_explain",
+        "minAge": 13,
+        "speech": "Реши уравнение: икс плюс 2 равно 6. Чему равен икс?Вариант 1: 3. Вариант 2: 6. Вариант 3: 4. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "algebra_1",
+        "prompt": "Реши уравнение: икс плюс 4 равно 12. Чему равен икс?",
+        "options": [
+          "9",
+          "8",
+          "7",
+          "10"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 8.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_1",
+        "feedbackAudio": "algebra_1_explain",
+        "minAge": 13,
+        "speech": "Реши уравнение: икс плюс 4 равно 12. Чему равен икс?Вариант 1: 9. Вариант 2: 8. Вариант 3: 7. Вариант 4: 10.",
+        "feedbackSpeech": "Правильный ответ: 8."
+      },
+      {
+        "id": "algebra_2",
+        "prompt": "Реши уравнение: икс плюс 7 равно 21. Чему равен икс?",
+        "options": [
+          "16",
+          "13",
+          "14",
+          "15"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 14.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_2",
+        "feedbackAudio": "algebra_2_explain",
+        "minAge": 13,
+        "speech": "Реши уравнение: икс плюс 7 равно 21. Чему равен икс?Вариант 1: 16. Вариант 2: 13. Вариант 3: 14. Вариант 4: 15.",
+        "feedbackSpeech": "Правильный ответ: 14."
+      },
+      {
+        "id": "algebra_3",
+        "prompt": "Реши уравнение: икс плюс 10 равно 30. Чему равен икс?",
+        "options": [
+          "21",
+          "20",
+          "22",
+          "19"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 20.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_3",
+        "feedbackAudio": "algebra_3_explain",
+        "minAge": 13,
+        "speech": "Реши уравнение: икс плюс 10 равно 30. Чему равен икс?Вариант 1: 21. Вариант 2: 20. Вариант 3: 22. Вариант 4: 19.",
+        "feedbackSpeech": "Правильный ответ: 20."
+      },
+      {
+        "id": "algebra_4",
+        "prompt": "Среднее арифметическое чисел 2, 4 и 6 равно?",
+        "options": [
+          "4",
+          "3",
+          "6",
+          "5"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 4.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_4",
+        "feedbackAudio": "algebra_4_explain",
+        "minAge": 13,
+        "speech": "Среднее арифметическое чисел 2, 4 и 6 равно?Вариант 1: 4. Вариант 2: 3. Вариант 3: 6. Вариант 4: 5.",
+        "feedbackSpeech": "Правильный ответ: 4."
+      },
+      {
+        "id": "algebra_5",
+        "prompt": "В коробке 3 красных шара и 1 синий. Какова вероятность синего шара в процентах?",
+        "options": [
+          "27",
+          "25",
+          "26",
+          "24"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 25.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_5",
+        "feedbackAudio": "algebra_5_explain",
+        "minAge": 13,
+        "speech": "В коробке 3 красных шара и 1 синий. Какова вероятность синего шара в процентах?Вариант 1: 27. Вариант 2: 25. Вариант 3: 26. Вариант 4: 24.",
+        "feedbackSpeech": "Правильный ответ: 25."
+      },
+      {
+        "id": "algebra_6",
+        "prompt": "Два одинаковых товара стоят 80 рублей. Сколько стоят три таких товара?",
+        "options": [
+          "121",
+          "119",
+          "122",
+          "120"
+        ],
+        "answer": 3,
+        "explanation": "Правильный ответ: 120.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_6",
+        "feedbackAudio": "algebra_6_explain",
+        "minAge": 13,
+        "speech": "Два одинаковых товара стоят 80 рублей. Сколько стоят три таких товара?Вариант 1: 121. Вариант 2: 119. Вариант 3: 122. Вариант 4: 120.",
+        "feedbackSpeech": "Правильный ответ: 120."
+      },
+      {
+        "id": "algebra_7",
+        "prompt": "Найди медиану чисел 1, 3, 9.",
+        "options": [
+          "2",
+          "3",
+          "5",
+          "4"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "algebra_7",
+        "feedbackAudio": "algebra_7_explain",
+        "minAge": 13,
+        "speech": "Найди медиану чисел 1, 3, 9.Вариант 1: 2. Вариант 2: 3. Вариант 3: 5. Вариант 4: 4.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      }
+    ]
+  },
+  {
+    "id": "science",
+    "title": "Естественные науки",
+    "minAge": 13,
+    "description": "Факты, единицы измерения и расчётные задачи.",
+    "questions": [
+      {
+        "id": "science_0",
+        "prompt": "В каких единицах измеряют силу в системе СИ?",
+        "options": [
+          "секунды",
+          "метры",
+          "ньютоны"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: ньютоны.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_0",
+        "feedbackAudio": "science_0_explain",
+        "minAge": 13,
+        "speech": "В каких единицах измеряют силу в системе СИ?Вариант 1: секунды. Вариант 2: метры. Вариант 3: ньютоны.",
+        "feedbackSpeech": "Правильный ответ: ньютоны."
+      },
+      {
+        "id": "science_1",
+        "prompt": "Какова химическая формула воды?",
+        "options": [
+          "CO₂",
+          "O₂",
+          "H₂O"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: H₂O.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_1",
+        "feedbackAudio": "science_1_explain",
+        "minAge": 13,
+        "speech": "Какова химическая формула воды?Вариант 1:  цэ о два . Вариант 2:  о два . Вариант 3:  аш два о .",
+        "feedbackSpeech": "Правильный ответ:  аш два о ."
+      },
+      {
+        "id": "science_2",
+        "prompt": "Какой газ растения поглощают при фотосинтезе?",
+        "options": [
+          "азот",
+          "углекислый газ",
+          "гелий"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: углекислый газ.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_2",
+        "feedbackAudio": "science_2_explain",
+        "minAge": 13,
+        "speech": "Какой газ растения поглощают при фотосинтезе?Вариант 1: азот. Вариант 2: углекислый газ. Вариант 3: гелий.",
+        "feedbackSpeech": "Правильный ответ: углекислый газ."
+      },
+      {
+        "id": "science_3",
+        "prompt": "В каких единицах измеряют электрическое сопротивление?",
+        "options": [
+          "амперы",
+          "омы",
+          "вольты"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: омы.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_3",
+        "feedbackAudio": "science_3_explain",
+        "minAge": 13,
+        "speech": "В каких единицах измеряют электрическое сопротивление?Вариант 1: амперы. Вариант 2: омы. Вариант 3: вольты.",
+        "feedbackSpeech": "Правильный ответ: омы."
+      },
+      {
+        "id": "science_4",
+        "prompt": "Путь 100 метров пройден за 20 секунд. Какова средняя скорость в метрах в секунду?",
+        "options": [
+          "7",
+          "4",
+          "5",
+          "6"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 5.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_4",
+        "feedbackAudio": "science_4_explain",
+        "minAge": 13,
+        "speech": "Путь 100 метров пройден за 20 секунд. Какова средняя скорость в метрах в секунду?Вариант 1: 7. Вариант 2: 4. Вариант 3: 5. Вариант 4: 6.",
+        "feedbackSpeech": "Правильный ответ: 5."
+      },
+      {
+        "id": "science_5",
+        "prompt": "Масса 30 граммов, объём 10 кубических сантиметров. Какова плотность в граммах на кубический сантиметр?",
+        "options": [
+          "5",
+          "3",
+          "4",
+          "2"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: 3.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_5",
+        "feedbackAudio": "science_5_explain",
+        "minAge": 13,
+        "speech": "Масса 30 граммов, объём 10 кубических сантиметров. Какова плотность в граммах на кубический сантиметр?Вариант 1: 5. Вариант 2: 3. Вариант 3: 4. Вариант 4: 2.",
+        "feedbackSpeech": "Правильный ответ: 3."
+      },
+      {
+        "id": "science_6",
+        "prompt": "Сила 10 ньютонов перемещает тело на 3 метра вдоль силы. Работа в джоулях?",
+        "options": [
+          "32",
+          "31",
+          "30",
+          "29"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: 30.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_6",
+        "feedbackAudio": "science_6_explain",
+        "minAge": 13,
+        "speech": "Сила 10 ньютонов перемещает тело на 3 метра вдоль силы. Работа в джоулях?Вариант 1: 32. Вариант 2: 31. Вариант 3: 30. Вариант 4: 29.",
+        "feedbackSpeech": "Правильный ответ: 30."
+      },
+      {
+        "id": "science_7",
+        "prompt": "Ток 2 ампера, сопротивление 5 ом. Напряжение в вольтах?",
+        "options": [
+          "10",
+          "9",
+          "11",
+          "12"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: 10.",
+        "visual": "",
+        "memory": false,
+        "audio": "science_7",
+        "feedbackAudio": "science_7_explain",
+        "minAge": 13,
+        "speech": "Ток 2 ампера, сопротивление 5 ом. Напряжение в вольтах?Вариант 1: 10. Вариант 2: 9. Вариант 3: 11. Вариант 4: 12.",
+        "feedbackSpeech": "Правильный ответ: 10."
+      }
+    ]
+  },
+  {
+    "id": "critical",
+    "title": "Критическое мышление и медиаграмотность",
+    "minAge": 13,
+    "description": "Сопоставляем утверждение с источником и проверяем вывод.",
+    "questions": [
+      {
+        "id": "critical_0",
+        "prompt": "В таблице указано: в понедельник продано 5 книг, во вторник 3. Верно ли, что во вторник продано больше?",
+        "options": [
+          "да",
+          "данных недостаточно",
+          "нет"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: нет.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_0",
+        "feedbackAudio": "critical_0_explain",
+        "minAge": 13,
+        "speech": "В таблице указано: в понедельник продано 5 книг, во вторник 3. Верно ли, что во вторник продано больше?Вариант 1: да. Вариант 2: данных недостаточно. Вариант 3: нет.",
+        "feedbackSpeech": "Правильный ответ: нет."
+      },
+      {
+        "id": "critical_1",
+        "prompt": "Все квадраты — прямоугольники. Следует ли, что все прямоугольники — квадраты?",
+        "options": [
+          "да",
+          "нет"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: нет.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_1",
+        "feedbackAudio": "critical_1_explain",
+        "minAge": 13,
+        "speech": "Все квадраты — прямоугольники. Следует ли, что все прямоугольники — квадраты?Вариант 1: да. Вариант 2: нет.",
+        "feedbackSpeech": "Правильный ответ: нет."
+      },
+      {
+        "id": "critical_2",
+        "prompt": "Источник сообщает: опрошены 10 учеников одного класса. Можно ли по этому точно узнать мнение всех школьников страны?",
+        "options": [
+          "да",
+          "нет"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: нет.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_2",
+        "feedbackAudio": "critical_2_explain",
+        "minAge": 13,
+        "speech": "Источник сообщает: опрошены 10 учеников одного класса. Можно ли по этому точно узнать мнение всех школьников страны?Вариант 1: да. Вариант 2: нет.",
+        "feedbackSpeech": "Правильный ответ: нет."
+      },
+      {
+        "id": "critical_3",
+        "prompt": "В сообщении нет ни источника, ни даты исследования. Что нужно сделать перед распространением?",
+        "options": [
+          "считать это доказанным",
+          "сразу переслать всем",
+          "найти и проверить первоисточник"
+        ],
+        "answer": 2,
+        "explanation": "Правильный ответ: найти и проверить первоисточник.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_3",
+        "feedbackAudio": "critical_3_explain",
+        "minAge": 13,
+        "speech": "В сообщении нет ни источника, ни даты исследования. Что нужно сделать перед распространением?Вариант 1: считать это доказанным. Вариант 2: сразу переслать всем. Вариант 3: найти и проверить первоисточник.",
+        "feedbackSpeech": "Правильный ответ: найти и проверить первоисточник."
+      },
+      {
+        "id": "critical_4",
+        "prompt": "Все участники группы старше 12 лет. Ира входит в эту группу. Следует ли, что Ира старше 12 лет?",
+        "options": [
+          "да",
+          "нет"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: да.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_4",
+        "feedbackAudio": "critical_4_explain",
+        "minAge": 13,
+        "speech": "Все участники группы старше 12 лет. Ира входит в эту группу. Следует ли, что Ира старше 12 лет?Вариант 1: да. Вариант 2: нет.",
+        "feedbackSpeech": "Правильный ответ: да."
+      },
+      {
+        "id": "critical_5",
+        "prompt": "В январе цена была 100 рублей, в феврале 120. Верно ли, что цена выросла на 20 процентов?",
+        "options": [
+          "да",
+          "нет"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: да.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_5",
+        "feedbackAudio": "critical_5_explain",
+        "minAge": 13,
+        "speech": "В январе цена была 100 рублей, в феврале 120. Верно ли, что цена выросла на 20 процентов?Вариант 1: да. Вариант 2: нет.",
+        "feedbackSpeech": "Правильный ответ: да."
+      },
+      {
+        "id": "critical_6",
+        "prompt": "Два события произошли одно после другого. Доказывает ли это, что первое вызвало второе?",
+        "options": [
+          "да",
+          "нет"
+        ],
+        "answer": 1,
+        "explanation": "Правильный ответ: нет.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_6",
+        "feedbackAudio": "critical_6_explain",
+        "minAge": 13,
+        "speech": "Два события произошли одно после другого. Доказывает ли это, что первое вызвало второе?Вариант 1: да. Вариант 2: нет.",
+        "feedbackSpeech": "Правильный ответ: нет."
+      },
+      {
+        "id": "critical_7",
+        "prompt": "В расписании поезд отправляется в 14:00. В сообщении написано 15:00 без ссылки. Какой источник проверять прежде всего?",
+        "options": [
+          "официальное актуальное расписание",
+          "анонимное сообщение",
+          "количество пересылок"
+        ],
+        "answer": 0,
+        "explanation": "Правильный ответ: официальное актуальное расписание.",
+        "visual": "",
+        "memory": false,
+        "audio": "critical_7",
+        "feedbackAudio": "critical_7_explain",
+        "minAge": 13,
+        "speech": "В расписании поезд отправляется в 14:00. В сообщении написано 15:00 без ссылки. Какой источник проверять прежде всего?Вариант 1: официальное актуальное расписание. Вариант 2: анонимное сообщение. Вариант 3: количество пересылок.",
+        "feedbackSpeech": "Правильный ответ: официальное актуальное расписание."
+      }
+    ]
+  }
+]
