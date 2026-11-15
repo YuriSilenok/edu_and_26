@@ -289,7 +289,7 @@ public class MonitorService extends Service {
             long until = AccessState.getUnlockUntil(this);
             long now = System.currentTimeMillis();
 
-            if (!ParentGuard.hasPassword(this) || !QuestionStore.hasQuestions(this)) {
+            if (!ParentGuard.hasPassword(this) || !LearningStore.hasQuestions(this)) {
                 overlay.hide();
                 return;
             }

@@ -280,8 +280,8 @@ final class ParentDashboard {
             actions.profileSaved(onboarding);
             if(!onboarding) {tab="Обзор";render();}
         });
-        LinearLayout audio=card("Озвучивание включено в приложение");
-        audio.addView(text("В занятии есть кнопки «Послушать пример» и «Как отвечать». Записи уже на устройстве: голосовые пакеты, интернет и микрофон не нужны. Прослушивание не расходует время ответа.",15,UiStyle.SECONDARY,false));
+        LinearLayout instructions=card("Текстовые задания");
+        instructions.addView(text("Вопросы, инструкции и объяснения показаны на экране. В новых модулях ответ выбирается кнопкой, в таблице умножения — вводится в поле и отправляется кнопкой «Ответить».",15,UiStyle.SECONDARY,false));
     }
     private void history(JSONObject stats,JSONArray rows,JSONArray days) {
         LinearLayout chart=card("Активность за последние 14 дней");

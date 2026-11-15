@@ -24,6 +24,10 @@ public final class QuestionStore {
             this.context = context;
             setWriteAheadLoggingEnabled(true);
         }
+        @Override public void onOpen(SQLiteDatabase database) {
+            super.onOpen(database);
+            database.execSQL("CREATE INDEX IF NOT EXISTS weighted_questions ON questions(weight DESC,id) WHERE weight>0");
+        }
         @Override public void onCreate(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE questions (id INTEGER PRIMARY KEY, a INTEGER NOT NULL, b INTEGER NOT NULL, "
                 + "weight INTEGER NOT NULL DEFAULT 5 CHECK(weight BETWEEN 0 AND 1000), "
@@ -109,15 +113,18 @@ public final class QuestionStore {
     public static JSONArray selection(Context context) {
         JSONArray result = new JSONArray();
         int total = 0;
-        try (Cursor c = db(context).rawQuery("SELECT * FROM questions INDEXED BY active_questions WHERE weight > 0 AND id<="+((ChildProfile.range(context)+1)*(ChildProfile.range(context)+1))+" AND "+scope(context)+" ORDER BY id LIMIT 200", null)) {
-            while (c.moveToNext()) {
-                JSONObject q = question(c);
-                result.put(q);
-                total += q.optInt("weight");
-                if (total >= 200) break;
-            }
+        JSONArray candidates=weightedCandidates(context);
+        for(int i=0;i<candidates.length();i++){
+            JSONObject q=candidates.optJSONObject(i);result.put(q);total+=q.optInt("weight");if(total>=200)break;
         }
         return result;
+    }
+    static JSONArray weightedCandidates(Context context) {
+        JSONArray rows=new JSONArray();
+        try(Cursor c=db(context).rawQuery("SELECT * FROM questions INDEXED BY weighted_questions WHERE weight>0 AND "+scope(context)+" ORDER BY weight DESC,id LIMIT 200",null)){
+            while(c.moveToNext())rows.put(question(c));
+        }
+        return rows;
     }
     public static JSONObject pickNext(Context context) {
         JSONArray candidates = selection(context);

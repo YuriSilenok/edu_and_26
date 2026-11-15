@@ -100,6 +100,14 @@ final class UiStyle {
         button.setLayoutParams(params);
     }
 
+    static void compactButton(Button button,boolean secondary) {
+        button(button,secondary);Context c=button.getContext();
+        button.setTextSize(15);button.setMinHeight(dp(c,48));button.setMinimumHeight(dp(c,48));
+        button.setPadding(dp(c,12),dp(c,8),dp(c,12),dp(c,8));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,dp(c,2),0,dp(c,2));button.setLayoutParams(params);
+    }
+
     static void input(EditText input) {
         Context context = input.getContext();
         StateListDrawable backgrounds = new StateListDrawable();

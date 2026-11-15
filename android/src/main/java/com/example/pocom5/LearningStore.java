@@ -37,6 +37,7 @@ final class LearningStore {
             d.execSQL("CREATE TABLE answers(id INTEGER PRIMARY KEY AUTOINCREMENT,task TEXT NOT NULL,module TEXT NOT NULL,time INTEGER NOT NULL,correct INTEGER NOT NULL,expired INTEGER NOT NULL,seconds REAL NOT NULL,before_weight INTEGER NOT NULL,after_weight INTEGER NOT NULL,minutes INTEGER NOT NULL)");
             d.execSQL("CREATE INDEX answer_module_time ON answers(module,time)");
         }
+        public void onOpen(SQLiteDatabase d){super.onOpen(d);d.execSQL("CREATE INDEX IF NOT EXISTS weighted_tasks ON tasks(module,weight DESC,ordinal) WHERE weight>0");}
         public void onUpgrade(SQLiteDatabase d,int old,int next) { }
     }
     private static synchronized SQLiteDatabase db(Context c) {
@@ -68,17 +69,51 @@ final class LearningStore {
     static JSONObject find(Context c,String id) {
         JSONArray ms=modules(c);for(int i=0;i<ms.length();i++) if(id.equals(ms.optJSONObject(i).optString("id"))) return ms.optJSONObject(i);return null;
     }
-    static JSONObject pick(Context c,JSONObject module) {
-        int sum=0;ArrayList<JSONObject> window=new ArrayList<>();
-        try(Cursor rows=db(c).rawQuery("SELECT id,ordinal,weight FROM tasks INDEXED BY active_tasks WHERE module=? AND weight>0 ORDER BY ordinal",new String[]{module.optString("id")})) {
-            while(rows.moveToNext()) {
-                JSONObject original=module.optJSONArray("questions").optJSONObject(rows.getInt(1));
-                try {JSONObject q=new JSONObject(original.toString());q.put("weight",rows.getInt(2));window.add(q);sum+=rows.getInt(2);}catch(JSONException e){throw new IllegalStateException(e);}
-                if(sum>=200) break;
+    static boolean hasQuestions(Context c) {
+        Set<String> enabled=selected(c);
+        if(enabled.contains("multiplication")&&QuestionStore.hasQuestions(c))return true;
+        enabled.remove("multiplication");if(enabled.isEmpty())return false;
+        String placeholders=android.text.TextUtils.join(",",Collections.nCopies(enabled.size(),"?"));
+        try(Cursor rows=db(c).rawQuery("SELECT id FROM tasks WHERE weight>0 AND module IN ("+placeholders+") LIMIT 1",enabled.toArray(new String[0]))){return rows.moveToFirst();}
+    }
+    /** All enabled topics share one weight window. Equal weights are shuffled to mix topics. */
+    static JSONArray selection(Context c) {
+        Set<String> enabled=selected(c);ArrayList<JSONObject> candidates=new ArrayList<>();
+        try {
+            if(enabled.contains("multiplication")){
+                JSONArray math=QuestionStore.weightedCandidates(c);
+                for(int i=0;i<math.length();i++)candidates.add(math.optJSONObject(i).put("module_id","multiplication"));
             }
+            JSONArray ms=modules(c);
+            for(int i=0;i<ms.length();i++){
+                JSONObject m=ms.optJSONObject(i);String id=m.optString("id");if(!enabled.contains(id))continue;
+                try(Cursor rows=db(c).rawQuery("SELECT ordinal,weight,attempts,correct FROM tasks INDEXED BY weighted_tasks WHERE module=? AND weight>0 ORDER BY weight DESC,ordinal LIMIT 200",new String[]{id})){
+                    while(rows.moveToNext()){
+                        JSONObject q=new JSONObject().put("task",m.optJSONArray("questions").optJSONObject(rows.getInt(0)));
+                        candidates.add(q.put("weight",rows.getInt(1)).put("module_id",id).put("attempts",rows.getInt(2)).put("correct",rows.getInt(3)));
+                    }
+                }
+            }
+        }catch(JSONException e){throw new IllegalStateException(e);}
+        Collections.shuffle(candidates);
+        Collections.sort(candidates,(a,b)->Integer.compare(b.optInt("weight"),a.optInt("weight")));
+        JSONArray window=new JSONArray();int sum=0;
+        for(JSONObject candidate:candidates){
+            JSONObject q=candidate;JSONObject original=candidate.optJSONObject("task");
+            if(original!=null)try{
+                q=new JSONObject(original.toString()).put("module_id",candidate.optString("module_id"))
+                    .put("weight",candidate.optInt("weight")).put("attempts",candidate.optInt("attempts")).put("correct",candidate.optInt("correct"));
+            }catch(JSONException e){throw new IllegalStateException(e);}
+            window.put(q);sum+=q.optInt("weight");if(sum>=200)break;
         }
-        if(sum==0)return null;int roll=new Random().nextInt(sum);
-        for(JSONObject q:window){roll-=q.optInt("weight");if(roll<0)return q;}throw new IllegalStateException();
+        return window;
+    }
+    static JSONObject pickCombined(Context c) {
+        JSONArray window=selection(c);int total=0;
+        for(int i=0;i<window.length();i++)total+=window.optJSONObject(i).optInt("weight");
+        if(total==0)return null;int roll=java.util.concurrent.ThreadLocalRandom.current().nextInt(total);
+        for(int i=0;i<window.length();i++){JSONObject q=window.optJSONObject(i);roll-=q.optInt("weight");if(roll<0)return q;}
+        throw new IllegalStateException();
     }
     static JSONObject answer(Context c,JSONObject m,JSONObject q,int selected,double seconds) {
         SQLiteDatabase d=db(c);d.beginTransaction();
